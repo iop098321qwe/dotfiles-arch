@@ -14,7 +14,7 @@ spin() {
 }
 
 # Install Proton Mail Bridge
-spin 'Installing Proton Mail Bridge...' omarchy pkg add protonmail-bridge
+omarchy pkg add protonmail-bridge
 
 # Ensure Proton Mail Bridge starts automatically and is currently running.
 spin 'Starting Proton Mail Bridge service...' \
