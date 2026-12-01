@@ -4186,7 +4186,6 @@ cbc_doctor() {
   cbc_doctor_check_tool bat "bat/batcat" true dependency_lines batcat
 
   cbc_doctor_check_tool "eza" "eza" true dependency_lines
-  cbc_doctor_check_tool "imv-x11" "imv-x11" true dependency_lines
   cbc_doctor_check_tool "nvim" "nvim" true dependency_lines
   cbc_doctor_check_tool "wl-copy" "wl-copy" true dependency_lines
 
@@ -4563,7 +4562,6 @@ cbc_list_render() {
     "dv"
     "editbash"
     "fman"
-    "imv"
     "la"
     "lar"
     "le"
@@ -4593,7 +4591,6 @@ cbc_list_render() {
     "display_version"
     "\$EDITOR ~/.bashrc"
     "compgen -c | fzf | xargs man"
-    "imv-x11"
     "eza --icons=always --group-directories-first -a"
     "eza --icons=always -r --group-directories-first -a"
     "eza --icons=always --group-directories-first -s extension"
