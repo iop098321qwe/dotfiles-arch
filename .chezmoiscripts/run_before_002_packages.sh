@@ -69,7 +69,6 @@ aur_packages=(
   lazyrsync-bin
   lazyssh-bin
   ocx
-  opencode-bin
   powershell-bin
   proton-pass-bin
   sesh-bin
