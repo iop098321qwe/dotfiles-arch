@@ -86,6 +86,7 @@ task need and user approval.
 - `.chezmoiignore` excludes repository-only files, tests, installed Espanso
   packages, repository-owned browser extensions, and Surfingkeys runtime files.
 - `.chezmoiremove` removes the retired Notion web-app launcher and icon.
+- `.versionrc.cjs` configures changelog sections and version bump behavior.
 - `AGENTS.md` is this repository operating guide.
 - `CHANGELOG.md` is release history; never edit it directly.
 - `LICENSE` is the repository license.
@@ -417,9 +418,18 @@ Each `executable_*.desktop` file installs a custom Omarchy web-app launcher.
 ## CI and Release
 
 - No `.github/` workflow directory was found.
-- No release workflow was found.
-- `CHANGELOG.md` exists, but agents must never edit it directly.
-- Ask for the release process or automation before changelog changes.
+- Use Conventional Commits for every authored commit, including docs.
+- Write imperative subjects that name the user-facing outcome and make
+  sense as standalone changelog and release-note entries.
+- Use commit bodies for motivation and migration details. Mark breaking
+  changes with `!` and include migration guidance when needed.
+- Choose the type by impact. Do not change it just to get a changelog entry.
+- `.versionrc.cjs` matches Projectmod: `feat` appears under Features, `fix`
+  under Bug Fixes, `perf` under Performance Improvements, and `docs` under
+  Documentation. Documentation appears in the changelog without driving
+  a version bump.
+- Use `commit-and-tag-version` to generate `CHANGELOG.md`; never edit it
+  directly. Preview release output before creating a release.
 - Verification needed: required status checks and deployment steps are not
   documented in this repository.
 
@@ -436,9 +446,7 @@ Each `executable_*.desktop` file installs a custom Omarchy web-app launcher.
   and keep scripts idempotent when hooks may rerun.
 - If a change affects `README.md` accuracy, prompt to update `README.md`.
 - Keep `README.md` updates in a separate commit from code or config changes.
-- Prefer Conventional Commits for new commits.
 - Write standalone, changelog-ready commit headers; keep bodies supplemental.
-- Verification needed: release-note type filters are not defined in this repo.
 - Commit-history hygiene: prefer amending small related corrections into the
   relevant current-branch commit instead of creating separate `fixup`,
   `chore`, or cleanup commits, unless the user requests a separate commit or
