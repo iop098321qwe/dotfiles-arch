@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Merge portable Notion preferences; run chezmoi with Notion fully closed.
 
-Do not replace this with a full state.json export or use chezmoi re-add on
-this target: it also contains private session and machine-specific data.
+Do not export the full state.json: it contains private session and
+machine-specific data. Keep the profile directory private because Notion
+can recreate state.json with broader permissions.
 """
 
 import json

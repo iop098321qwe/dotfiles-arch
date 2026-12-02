@@ -144,8 +144,8 @@ task need and user approval.
 
 ### Desktop And App Config
 
-- `dot_config/Notion/modify_private_state.json` merges portable desktop
-  preferences while preserving private sessions and machine-specific state.
+- `dot_config/private_Notion/modify_private_state.json` merges portable
+  desktop preferences and keeps the Notion profile directory private.
 - `dot_config/alacritty/alacritty.toml` configures Alacritty.
 - `dot_config/autostart/*.desktop` defines desktop autostart entries.
 - `dot_config/btop/btop.conf` configures btop.
@@ -323,7 +323,9 @@ Each `executable_*.desktop` file installs a custom Omarchy web-app launcher.
   export. Only appearance, locale, UI, search, shortcuts, startup behavior,
   and link-handling preferences are synced. Sessions, generated theme colors,
   hardware, updates, beta flags, and login-at-startup remain local.
-  Fully close Notion before applying; never re-add its whole state file.
+  Fully close Notion before applying; never export its whole state file.
+  Notion can recreate `state.json` with mode `666`, so Chezmoi also manages
+  the profile directory with mode `700`.
 - Chezmoi names map source files into targets, such as `dot_bashrc` to
   `~/.bashrc` and `dot_config/*` to `~/.config/*`.
 - `.chezmoi.toml.tmpl` runs `.bootstrap-proton-pass.sh` before reading state.

@@ -11,7 +11,7 @@ import unittest
 
 MODIFIER = (
     Path(__file__).resolve().parents[1]
-    / "dot_config/Notion/modify_private_state.json"
+    / "dot_config/private_Notion/modify_private_state.json"
 )
 
 
@@ -23,7 +23,7 @@ class NotionSettingsTests(unittest.TestCase):
             root = Path(directory)
             source = root / "source"
             destination = root / "home"
-            modifier = source / "dot_config/Notion" / MODIFIER.name
+            modifier = source / "dot_config" / MODIFIER.parent.name / MODIFIER.name
             modifier.parent.mkdir(parents=True)
             shutil.copyfile(MODIFIER, modifier)
             target = destination / ".config/Notion/state.json"
@@ -33,18 +33,43 @@ class NotionSettingsTests(unittest.TestCase):
             command = [
                 "chezmoi", "--config", str(config), "--source", str(source),
                 "--destination", str(destination), "--persistent-state",
-                str(root / "state.boltdb"), "apply", str(target),
+                str(root / "state.boltdb"),
             ]
             for existing in (None, {"history": {"tab": "synthetic-page"}}):
                 if existing is not None:
                     target.write_text(json.dumps(existing))
-                result = subprocess.run(command, text=True, capture_output=True)
+                    target.chmod(0o666)
+                result = subprocess.run(
+                    command + ["apply"], text=True, capture_output=True,
+                )
                 self.assertEqual(result.returncode, 0, result.stderr)
                 state = json.loads(target.read_text())
                 self.assertEqual(state["appState"]["zoomFactor"], 1)
                 self.assertEqual(target.stat().st_mode & 0o777, 0o600)
+                self.assertEqual(target.parent.stat().st_mode & 0o777, 0o700)
                 if existing is not None:
                     self.assertEqual(state["history"], existing["history"])
+
+            # Simulate Notion rewriting only the mode after preferences match.
+            target.chmod(0o666)
+            diff = subprocess.run(
+                command + ["diff", "--reverse", "--no-pager", str(target)],
+                text=True, capture_output=True, check=True,
+            )
+            self.assertIn("old mode 100600\nnew mode 100666\n", diff.stdout)
+            self.assertNotIn("@@", diff.stdout)
+            profile_diff = subprocess.run(
+                command + [
+                    "diff", "--reverse", "--no-pager", "--recursive=false",
+                    "--source-path", str(modifier.parent),
+                ],
+                text=True, capture_output=True, check=True,
+            )
+            self.assertEqual(profile_diff.stdout, "")
+            subprocess.run(command + ["re-add"], capture_output=True, check=True)
+            self.assertEqual(list(modifier.parent.iterdir()), [modifier])
+            self.assertEqual(modifier.read_bytes(), MODIFIER.read_bytes())
+            self.assertEqual(target.stat().st_mode & 0o777, 0o666)
 
     def run_modifier(self, text):
         return subprocess.run(
