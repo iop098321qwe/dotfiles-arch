@@ -272,6 +272,7 @@ sort_translit = false
 
 [plugin]
 prepend_preloaders = [
+  { mime = "video/*", run = "video-vaapi" },
   # Office Documents
   { mime = "application/openxmlformats-officedocument.*", run = "office" },
   { mime = "application/oasis.opendocument.*", run = "office" },
@@ -285,6 +286,7 @@ prepend_preloaders = [
 ]
 
 prepend_previewers = [
+  { mime = "video/*", run = "video-vaapi" },
   # Office Documents
   { mime = "application/openxmlformats-officedocument.*", run = "office" },
   { mime = "application/oasis.opendocument.*", run = "office" },
