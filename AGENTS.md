@@ -47,7 +47,7 @@ service credentials outside this repository.
 - `gh` is installed by the package hook and used to clone GitHub repositories.
 - `nodejs` is installed explicitly for the Surfingkeys palette publisher;
   hooks use `/usr/bin/node` rather than shell version-manager shims.
-- Python 3 runs the Notion state modifier and the isolated Python tests.
+- Python 3 runs the isolated Python tests.
 - `work_layout` requires Python 3.11 or newer for `tomllib`.
 - Interactive prompts use `gum` in several scripts.
 - Some hooks call `sudo`, `systemctl`, `systemctl --user`, `pacman`, and
@@ -144,8 +144,7 @@ task need and user approval.
 
 ### Desktop And App Config
 
-- `dot_config/private_Notion/modify_private_state.json` merges portable
-  desktop preferences and keeps the Notion profile directory private.
+- `dot_config/private_Notion/.keep` retains the private profile directory.
 - `dot_config/alacritty/alacritty.toml` configures Alacritty.
 - `dot_config/autostart/*.desktop` defines desktop autostart entries.
 - `dot_config/btop/btop.conf` configures btop.
@@ -307,9 +306,6 @@ Each `executable_*.desktop` file installs a custom Omarchy web-app launcher.
 
 ### Tests
 
-- `tests/test_notion_settings.py` tests the portable preference allowlist,
-  local state preservation, idempotence, invalid-input safety, and isolated
-  Chezmoi application with private target permissions.
 - `tests/test_spicetify_bootstrap.py` tests privileged reinstall dispatch,
   terminal and Gum fallbacks, and failure propagation with mock commands.
 - `tests/test_work_layout.py` tests work window placement without a desktop.
@@ -319,13 +315,9 @@ Each `executable_*.desktop` file installs a custom Omarchy web-app launcher.
 ## Architecture
 
 - This repository is a Chezmoi source tree for home-directory dotfiles.
-- Notion's private state target uses a Python 3 modify script, not a full
-  export. Only appearance, locale, UI, search, shortcuts, startup behavior,
-  and link-handling preferences are synced. Sessions, generated theme colors,
-  hardware, updates, beta flags, and login-at-startup remain local.
-  Fully close Notion before applying; never export its whole state file.
-  Notion can recreate `state.json` with mode `666`, so Chezmoi also manages
-  the profile directory with mode `700`.
+- Notion owns its profile contents, which Chezmoi ignores. Chezmoi manages
+  the profile directory with mode `700` because Notion can recreate
+  `state.json` with mode `666`.
 - Chezmoi names map source files into targets, such as `dot_bashrc` to
   `~/.bashrc` and `dot_config/*` to `~/.config/*`.
 - `.chezmoi.toml.tmpl` runs `.bootstrap-proton-pass.sh` before reading state.
@@ -400,7 +392,7 @@ Each `executable_*.desktop` file installs a custom Omarchy web-app launcher.
 ## Testing
 
 - Node's built-in test runner covers Surfingkeys; Python unittest covers
-  portable Notion settings, Spicetify dispatch, and Hyprland work layout.
+  Spicetify dispatch and Hyprland work layout.
 - Spicetify tests extract only selected Bash functions and use mock Gum,
   sudo, and Pacman executables with pseudo-terminal coverage. They do not
   execute the live bootstrap or access private configuration.
