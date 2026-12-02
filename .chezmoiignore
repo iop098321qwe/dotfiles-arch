@@ -6,6 +6,10 @@ todo.txt
 done.txt
 tests
 
+# Notion owns its profile contents; only the directory mode is managed.
+.config/Notion/?*
+.config/Notion/?*/**
+
 # Surfingkeys publishes machine-local palettes; backups are not source files.
 .config/surfingkeys/omarchy-palette.json
 .config/surfingkeys/*.before-omarchy
