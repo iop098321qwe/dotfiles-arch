@@ -1,5 +1,6 @@
 README.*
 AGENTS.md
+.versionrc.cjs
 CHANGELOG.*
 LICENSE
 todo.txt
