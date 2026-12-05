@@ -33,7 +33,6 @@ packages=(
   solaar
   speedtest-cli
   tailscale
-  tealdeer
   television
   texlive-meta
   tmux
