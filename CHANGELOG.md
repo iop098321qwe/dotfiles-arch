@@ -2,6 +2,33 @@
 
 All notable changes to this project will be documented in this file. See [commit-and-tag-version](https://github.com/absolute-version/commit-and-tag-version) for commit guidelines.
 
+## [0.2.0](https://github.com/iop098321qwe/dotfiles-arch/compare/v0.1.10...v0.2.0) (2026-12-05)
+
+### Features
+
+* **displaylink:** make driver installation opt-in ([d00f995](https://github.com/iop098321qwe/dotfiles-arch/commit/d00f995b3c96e09c78668d2ea5dc871f0173eeb2))
+* **hyprland:** let Omarchy manage per-device display layouts ([03f012e](https://github.com/iop098321qwe/dotfiles-arch/commit/03f012e02d9e2cae15e63f5d47c48be4c1360fe9))
+* **package:** remove tealdeer package ([3c66222](https://github.com/iop098321qwe/dotfiles-arch/commit/3c66222d8c7cf0c38b37473ef5d089727be5310d))
+* **yazi:** open selected media together in Omaview ([a47271b](https://github.com/iop098321qwe/dotfiles-arch/commit/a47271bcd3ffa8b568bed011d77d40aafcf20e77))
+
+### Bug Fixes
+
+* **chezmoi:** finish applying dotfiles without a reboot prompt ([4d3d401](https://github.com/iop098321qwe/dotfiles-arch/commit/4d3d40138437f08609e46f78f89c59ab7d9cefad))
+* **chezmoi:** keep sudo prompts interactive during setup ([bf6d5f9](https://github.com/iop098321qwe/dotfiles-arch/commit/bf6d5f92c23a21db260e2125cb71e7ab36df8cf8))
+* **chezmoi:** preserve local default application choices ([628168c](https://github.com/iop098321qwe/dotfiles-arch/commit/628168cba1f37536f37e30a2090ca6ef68dd0e3b))
+* **media:** retire obsolete imv integration and managed viewer configs ([0838a5f](https://github.com/iop098321qwe/dotfiles-arch/commit/0838a5ff222bcae4e075c80949e8f75ca436d80b))
+* **notion:** leave profile contents under app control ([08e096e](https://github.com/iop098321qwe/dotfiles-arch/commit/08e096eb9af5b90bedf1836b77858624bc90ce2c))
+* **notion:** protect the local profile directory ([7d4586f](https://github.com/iop098321qwe/dotfiles-arch/commit/7d4586f96222184b48301adf193964de3885ad73))
+* **packages:** let Omarchy manage the OpenCode installation ([2e2f398](https://github.com/iop098321qwe/dotfiles-arch/commit/2e2f398335df9944fd884a00c0571d1718c097a2))
+* **skill:** remove diagnose-crash skill from Chezmoi management ([49d6d5c](https://github.com/iop098321qwe/dotfiles-arch/commit/49d6d5c3d983b4664ba6f65562e546474ad0e3b4))
+
+### Documentation
+
+* **agents:** explain how to write changelog-ready commits ([19f9da4](https://github.com/iop098321qwe/dotfiles-arch/commit/19f9da4c75d18850a9b0acf640f3561ae84e509c))
+* **notion:** describe profile directory management ([2f3ffc5](https://github.com/iop098321qwe/dotfiles-arch/commit/2f3ffc5a51fd35fe58c2ba0ec8d34f034920b61b))
+* **setup:** describe Omarchy 4.6 defaults and setup commands ([b762dee](https://github.com/iop098321qwe/dotfiles-arch/commit/b762deebe4fa3789ec3757b8c828092e83dbdb5e))
+* **setup:** remove ZenNotes from the AUR package list ([5d6dec8](https://github.com/iop098321qwe/dotfiles-arch/commit/5d6dec836186cdb6167048319b6a042c07a17f17))
+
 ## [0.1.10](https://github.com/iop098321qwe/dotfiles-arch/compare/v0.1.9...v0.1.10) (2026-11-25)
 
 ### Features
