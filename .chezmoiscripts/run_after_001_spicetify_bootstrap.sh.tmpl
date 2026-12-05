@@ -394,15 +394,15 @@ if ! command -v omarchy >/dev/null 2>&1; then
 fi
 
 if ! command -v spotify >/dev/null 2>&1; then
-  spin 'Installing Spotify...' omarchy pkg add spotify
+  omarchy pkg add spotify || exit 1
 fi
 
 if ! command -v spicetify >/dev/null 2>&1; then
-  spin 'Installing Spicetify...' omarchy pkg aur add spicetify-cli
+  omarchy pkg aur add spicetify-cli || exit 1
 fi
 
 if ! command -v setfacl >/dev/null 2>&1; then
-  spin 'Installing ACL tools...' omarchy pkg add acl
+  omarchy pkg add acl || exit 1
 fi
 
 ensure_write_access "$SPOTIFY_PATH" 0

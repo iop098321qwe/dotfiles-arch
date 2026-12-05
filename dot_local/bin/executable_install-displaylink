@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+if [[ ${1:-} == --help || ${1:-} == -h ]]; then
+  printf 'Usage: install-displaylink [kernel-package ...]\n'
+  printf 'Installs headers for the running kernel by default.\n'
+  exit 0
+fi
+
+if (( $# == 0 )); then
+  pkgbase_file="/usr/lib/modules/$(uname -r)/pkgbase"
+  if ! IFS= read -r kernel_package <"$pkgbase_file" || [[ -z $kernel_package ]]; then
+    printf 'Cannot determine the running kernel package. Pass it explicitly.\n' >&2
+    exit 1
+  fi
+  set -- "$kernel_package"
+fi
+
+headers=()
+for kernel_package in "$@"; do
+  headers+=("${kernel_package}-headers")
+done
+
+omarchy pkg add "${headers[@]}"
+omarchy pkg aur add evdi-dkms displaylink
+
+if [[ -t 0 ]] && read -r -p 'Enable and start DisplayLink now? [y/N] ' answer &&
+  [[ $answer == [yY] || $answer == [yY][eE][sS] ]]; then
+  sudo systemctl enable --now displaylink.service
+else
+  printf 'To enable DisplayLink later: sudo systemctl enable --now displaylink.service\n'
+fi

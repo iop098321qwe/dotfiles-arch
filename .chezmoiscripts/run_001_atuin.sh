@@ -169,7 +169,7 @@ sync_atuin() {
 }
 
 # Install atuin. Omarchy package installs are idempotent, so run this every apply.
-spin 'Installing Atuin...' omarchy pkg add atuin
+omarchy pkg add atuin
 
 if ! command -v atuin >/dev/null 2>&1; then
   printf 'Atuin setup skipped: atuin is not available after install attempt.\n' >&2

@@ -82,9 +82,18 @@ High-level system changes include:
 - Apply Spicetify customization after Spotify first-run setup is complete.
 - Validate the configured crontab and prompt before installing it.
 - Install and upgrade Yazi packages through `ya pkg`.
-- Create a starter host-specific Hyprland monitor profile when missing.
-- Install DisplayLink packages and optionally enable DisplayLink drivers.
 - Browser extensions are installed separately from their GitHub repositories.
+
+Omarchy manages monitor layouts and default application associations locally.
+On Omarchy 4.6, use the display panel to save settings for each monitor.
+Yazi passes selected Linux media files to Omaview as a playlist.
+
+## Optional DisplayLink Setup
+
+Run `install-displaylink` after applying the dotfiles if you need a DisplayLink
+dock. It installs EVDI and DisplayLink with headers for the running kernel, then
+offers to enable the service. To install headers for multiple kernels, pass
+their package names, for example `install-displaylink linux linux-omarchy`.
 
 ## Espanso Packages
 
@@ -252,13 +261,10 @@ The setup installs these AUR packages through `omarchy pkg aur add`:
 - `betterbird-bin`
 - `blesh-git`
 - `brave-origin-bin`
-- `displaylink`
 - `espanso-wayland`
-- `evdi-dkms`
 - `gitflow-avh`
 - `lazyssh-bin`
 - `ocx`
-- `opencode-bin`
 - `powershell-bin`
 - `proton-pass-cli-bin`
 - `proton-pass-bin`
@@ -278,9 +284,8 @@ The setup may prompt for:
 - Proton Pass CLI login.
 - GitHub CLI login before later setup hooks run.
 - Spotify first-run confirmation before Spicetify applies.
-- Sudo authentication for system services, ACL fixes, or package repair.
+- Sudo authentication for package installation, system services, or ACL fixes.
 - Crontab installation confirmation.
-- DisplayLink driver enablement and optional reboot.
 
 If GitHub authentication is not ready, setup stops before hooks that require
 GitHub access run.

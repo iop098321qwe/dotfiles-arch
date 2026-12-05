@@ -56,12 +56,15 @@ extract = [
   { run = 'ya pub extract --list %s', desc = "Extract here", for = "unix" },
   { run = 'ya pub extract --list %*', desc = "Extract here", for = "windows" },
 ]
+omaview = [
+  { run = 'omaview %s', orphan = true, desc = "Open in Omaview", for = "linux" },
+]
 play = [
-  { run = 'mpv --force-window %s', orphan = true, for = "unix" },
+  { run = 'mpv --force-window %s', orphan = true, for = "macos" },
+  { run = 'mpv --force-window %s', orphan = true, for = "android" },
   { run = 'mpv --force-window %*', orphan = true, for = "windows" },
   { run = '''mediainfo %s1; echo "Press enter to exit"; read _''', block = true, desc = "Show media info", for = "unix" },
 ]
-image = [{ run = 'imv-x11 %s', orphan = true, for = "linux" }]
 
 [open]
 rules = [
@@ -87,12 +90,13 @@ rules = [
   ] },
   # Image
   { mime = "image/*", use = [
-    "image",
+    "omaview",
     "open",
     "reveal",
   ] },
   # Media
   { mime = "{audio,video}/*", use = [
+    "omaview",
     "play",
     "reveal",
   ] },

@@ -61,7 +61,6 @@ service credentials outside this repository.
 ## Repository Overview
 
 - `.chezmoiscripts/` contains Chezmoi lifecycle hooks.
-- `.chezmoitemplates/` contains reusable Chezmoi template source files.
 - `dot_agents/` installs local agent skills and skill symlinks.
 - `dot_config/` contains application and desktop configuration for `~/.config`.
 - `dot_local/` contains files mapped under `~/.local`.
@@ -102,7 +101,6 @@ task need and user approval.
 
 ### Chezmoi Scripts
 
-- `.chezmoiscripts/run_before_001_sudo_auth.sh` starts passwordless sudo.
 - `.chezmoiscripts/run_before_002_packages.sh` installs package sets, including
   the Omarchy-menu `notion-desktop` package.
 - `.chezmoiscripts/run_000_github_auth.sh` authenticates GitHub CLI.
@@ -122,21 +120,8 @@ task need and user approval.
   the user crontab after confirmation.
 - `.chezmoiscripts/run_after_004_surfingkeys_theme.sh` initializes the local
   Surfingkeys palette after files are deployed on supported Omarchy systems.
-- `.chezmoiscripts/run_after_999_notify_complete.sh` prints completion notice
-  and prompts for reboot.
+- `.chezmoiscripts/run_after_999_notify_complete.sh` prints a completion notice.
 - `.chezmoiscripts/run_once_after_000_yazi_packages.sh` adds Yazi packages.
-- `.chezmoiscripts/run_once_before_000_bootstrap_hypr_monitors.sh.tmpl`
-  creates a host monitor template when one is missing.
-- `.chezmoiscripts/run_onchange_000_displaylink_setup.sh` installs and
-  optionally enables DisplayLink drivers.
-
-### Chezmoi Templates
-
-- `.chezmoitemplates/hypr/monitors/grymm-aio-01.lua` defines AIO monitors.
-- `.chezmoitemplates/hypr/monitors/grymm-lptp-09.lua` defines laptop
-  monitor defaults.
-- `.chezmoitemplates/hypr/monitors/grymm-lptp-work.lua` defines work monitor
-  layout defaults.
 
 ### Agent Files
 
@@ -166,16 +151,10 @@ task need and user approval.
 - `dot_config/hypr/*.conf` configures Hyprland-related services.
 - `dot_config/hypr/theme-workaround.lua` adds a Brave Origin policy-refresh
   guard to the session PATH until Omarchy issue #16365 is fixed.
-- `dot_config/hypr/private_monitors.lua.tmpl` is private monitor config.
 - `dot_config/hyprland-preview-share-picker/config.yaml` configures sharing.
-- `dot_config/imv/config` configures imv.
 - `dot_config/kitty/kitty.conf` configures Kitty.
 - `dot_config/lazydocker/empty_config.yml` is a placeholder config.
 - `dot_config/lazygit/config.yml` configures Lazygit.
-- `dot_config/mimeapps.list` configures default application handlers.
-- `dot_config/private_mpv/input.conf` sets mpv navigation, subtitle, loop,
-  and rotation shortcuts.
-- `dot_config/private_mpv/mpv.conf` keeps playback time and duration visible.
 - `dot_config/starship.toml` configures the shell prompt.
 - `dot_config/starship_yazi.toml` configures Starship for Yazi.
 - `dot_config/surfingkeys/catppuccin-mocha-surfingkeys.js.tmpl` themes
@@ -274,6 +253,7 @@ task need and user approval.
 ### Local Bin
 
 - `dot_local/bin/executable_cron_mirror.sh` is an executable local script.
+- `dot_local/bin/executable_install-displaylink` installs DisplayLink on demand.
 - `dot_local/bin/executable_omarchy-cloned-plugin-diff` reports upstream
   changes to cloned Omarchy plugins.
 - `dot_local/bin/executable_work_layout` places work windows in Hyprland.
@@ -325,11 +305,10 @@ Each `executable_*.desktop` file installs a custom Omarchy web-app launcher.
 - The bootstrap checks Proton Pass on every `chezmoi init`, including
   `init --apply`, and exits immediately for other commands or direct execution
   without `CHEZMOI_COMMAND=init`.
-- `.chezmoiscripts/run_before_001_sudo_auth.sh` starts passwordless sudo
-  before package installation.
 - `.chezmoiscripts/run_000_github_auth.sh` authenticates GitHub CLI early.
 - `.chezmoiscripts/` hooks install packages, start services, configure apps,
-  clone repositories, and prompt for reboots or confirmation.
+  clone repositories, and prompt for confirmation where needed.
+- Default applications and monitor layouts stay local to each machine.
 - Chezmoi does not install or update the Calendar bridge or theme companion.
 - Their GitHub repository installers own extension files, native messaging
   registrations, and optional Brave Origin loading flags. Preserve those
@@ -462,9 +441,9 @@ Each `executable_*.desktop` file installs a custom Omarchy web-app launcher.
 - Avoid running scripts that authenticate, install packages, enable services,
   clone repositories, change ACLs, or reboot without explicit user approval.
 - `.bootstrap-proton-pass.sh` may start Proton Pass login only on init.
-- `.chezmoiscripts/run_before_001_sudo_auth.sh` may start sudo.
 - `.chezmoiscripts/run_000_github_auth.sh` may start GitHub login.
-- `.chezmoiscripts/run_onchange_000_displaylink_setup.sh` can run `reboot now`.
+- Privileged package and service commands run outside Gum spinners so sudo
+  prompts stay visible.
 - Verification needed: no compliance framework is documented.
 
 ## Dependencies and Services
@@ -482,7 +461,7 @@ Each `executable_*.desktop` file installs a custom Omarchy web-app launcher.
 - RustDesk system service is enabled by `run_005_rustdesk.sh`.
 - `grymms_grimoires` is cloned under `~/Documents` by
   `run_006_grymms_grimoires.sh`.
-- DisplayLink and EVDI are installed by the onchange DisplayLink hook.
+- The optional `install-displaylink` command installs DisplayLink and EVDI.
 - Atuin history sync is configured by `run_001_atuin.sh`.
 - Tmux Plugin Manager installs tmux plugins after apply.
 - Yazi packages are added through `ya pkg add` with GitHub shorthand.
@@ -510,8 +489,8 @@ Each `executable_*.desktop` file installs a custom Omarchy web-app launcher.
 - On `aarch64`, the Spicetify hook exits successfully without installing
   Spotify because the official Linux client is x86-64 only.
 - If tmux plugins do not install, verify tmux, git, the tmux config, and TPM.
-- If DisplayLink setup runs, expect interactive confirmation and possible
-  reboot prompt.
+- Run `install-displaylink` to install drivers and optionally enable the
+  service. Pass kernel package names to install headers for other kernels.
 - If clone drift is reported, run `omarchy-cloned-plugin-diff` for a full diff.
 - For start-page theme fallback, verify the unpacked extension is enabled
   and its native host is installed for the matching Brave browser.

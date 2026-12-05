@@ -14,7 +14,7 @@ spin() {
 }
 
 # Install syncthing
-spin 'Installing Syncthing...' omarchy pkg add syncthing
+omarchy pkg add syncthing
 
 # Enable and start the syncthing service
 spin 'Starting Syncthing service...' \
