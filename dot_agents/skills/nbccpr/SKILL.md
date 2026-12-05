@@ -32,21 +32,17 @@ description: >-
   `feature/add-login`, validate it with `conventional-branch`. If the
   prefix conflicts with the requested `<type>`, ask for clarification.
 
-## Handle pre-existing uncommitted changes
+## Choose where to work
 
-- Before branch creation or new edits, check for staged, unstaged, and
-  untracked files.
-- If the worktree is already clean, continue without prompting.
-- If pre-existing changes exist, treat them as out of scope for the
-  current `nbccpr` run.
-- Stash all pre-existing staged, unstaged, and untracked changes before
-  `nbccpr` starts its own work so only workflow-created changes can be
-  committed and pushed.
-- Record the stash ref and the user's original branch or detached
-  `HEAD` context before switching branches.
-- Do not commit or push any pre-existing changes as part of `nbccpr`.
-- If pre-existing changes cannot be isolated safely, or they directly
-  conflict with the requested work, stop and ask instead of guessing.
+- Check for staged, unstaged, and untracked changes, and for in-progress
+  Git operations before switching branches.
+- Use the current checkout when it is clean and safe to switch. Use a
+  linked worktree when it protects unrelated changes, an in-progress Git
+  operation, or a checkout that needs to remain on its current branch.
+- When using a linked worktree, leave the original checkout, index, and
+  untracked files alone. Do not stash or switch branches there.
+- Treat existing changes as out of scope. If the requested work depends
+  on them, stop and ask rather than copying them into the new worktree.
 
 ## Create the branch with `conventional-branch`
 
@@ -57,12 +53,15 @@ description: >-
 - Let `conventional-branch` detect the best base branch for the current
   repo.
 - For `perf/*`, require `develop` unless the user explicitly requests
-  another base. If unavailable, stop and ask; do not use a default-branch
-  fallback.
+  another base. If unavailable, stop and ask.
+- Fetch the selected remote base if applicable. Create the branch from
+  that base with `git switch -c <branch> <base>` in the current checkout,
+  or `git worktree add -b <branch> <path> <base>` for a linked worktree.
+  Use a fresh path outside the original checkout for a linked worktree.
+  Do not switch to or update a local trunk as an intermediate step.
 - Record the exact branch name created by this step. All later commit
-  and push actions must use that same branch.
-- If switching branches would fail because pre-existing changes were
-  not isolated successfully, stop and ask instead of guessing.
+  and push actions must use that branch in the chosen checkout.
+- If the branch or path already exists, do not overwrite it.
 - Do not invent branch prefixes beyond the Conventional Branch
   standard and documented local extensions in the reference.
 
@@ -72,6 +71,10 @@ description: >-
   branch. If branch context drifted, switch back first or stop.
 - Follow the `conventional-commits` skill for type, scope, and header
   format.
+- Prefer a scope in every commit header. Use the affected component or
+  domain and follow the repository's scope rules and established names.
+  Omit the scope when no accurate one fits, it only repeats the subject,
+  or the repository requires an unscoped header.
 - Prefer the commit header that will read best in the published
   changelog, since release tooling may surface only that line.
 - Put the essential feature or fix in the short header description;
@@ -85,8 +88,7 @@ description: >-
   commit or multiple commits.
 - When multiple valid summaries are possible, choose the one that
   states the shipped result most clearly for a changelog reader.
-- Commit only the changes created during the current `nbccpr`
-  workflow run after pre-existing changes were isolated.
+- Commit only the changes created during the current `nbccpr` run.
 - Commit all workflow-created changes that are in scope for this
   `nbccpr` run; do not leave approved workflow-created changes behind
   uncommitted.
@@ -123,21 +125,16 @@ description: >-
 - If `origin` is missing, ask for the correct remote name.
 - Report any push failures and stop.
 
-## Preserve pre-existing changes
+## Hand off the branch
 
-- Run this section only when `nbccpr` stashed pre-existing changes at
-  the start of the workflow.
-- Stay on the created branch after a successful push.
-- Do not auto-pop the stash back onto the created branch.
-- Report the stash ref and original branch or detached `HEAD` context
-  so the user can decide later what to do with those preserved changes.
-- If push fails, do not pop or drop the stash.
+- Report the branch and checkout path. If a linked worktree was used,
+  leave it in place; the original checkout stays on its original branch
+  with its local changes intact.
 
 ## Workflow summary
 
-- `nbccpr` owns the end-to-end sequence: parse, isolate pre-existing
-  changes, branch, stage, commit, push, and report preserved stash
-  context.
+- `nbccpr` owns the end-to-end sequence: parse, choose a checkout, create
+  the branch, stage, commit, push, and hand off the branch.
 - `conventional-branch` owns branch naming and branch creation
   decisions.
 - `conventional-commits` owns commit structure and message decisions.

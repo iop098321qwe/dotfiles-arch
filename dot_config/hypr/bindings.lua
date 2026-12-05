@@ -106,5 +106,6 @@ o.rebind("SUPER + ALT + PERIOD", "Move window to secret scratchpad",
   hl.dsp.window.move({ workspace = "special:secret", follow = false }))
 
 o.rebind("SUPER + SHIFT + ALT + D", "SSH", { tui = "lazyssh", focus = true })
+o.bind("SUPER + CTRL + M", "Now Playing", { panel = "grymm.now-playing" })
 o.rebind("CTRL + ALT + R", "Reload Espanso",
   "sh -c 'espanso restart && omarchy-notification-send \"Espanso reloaded successfully.\"'")

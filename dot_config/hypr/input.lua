@@ -6,7 +6,7 @@
 hl.config({
   input = {
     -- Keep US/German layouts with the inherited input-cycling shortcuts.
-    kb_layout = "us, de",
+    kb_layout = "us",
     -- User XKB rules extend the system definitions; the final option adapts
     -- shifted Compose to physical Escape after swapping Escape and Caps.
     -- Explicit actions keep Compose from changing the Caps Lock state.
