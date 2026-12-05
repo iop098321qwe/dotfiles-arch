@@ -81,6 +81,9 @@
           "id": "omarchy.network"
         },
         {
+          "id": "omarchy.mv7plus"
+        },
+        {
           "id": "omarchy.audio"
         },
         {
@@ -110,6 +113,21 @@
     "omarchy.clipboard",
     "omarchy.emojis"
   ],
+  "dock": {
+    "background": "auto",
+    "pinned": [
+      "folio",
+      "omarchy-browser",
+      "omarchy-terminal",
+      "omarchy-agent",
+      "omacalc",
+      "omawrite",
+      "cliamp",
+      "Game Vibes"
+    ],
+    "position": "bottom",
+    "visibility": "hidden"
+  },
   "idle": {
     "lock": 600,
     "screensaver": 300
