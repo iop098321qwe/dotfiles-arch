@@ -26,7 +26,26 @@
       "notion": {
         "type": "remote",
         "url": "https://mcp.notion.com/mcp"
+      },
+      "solidcraft": {
+        "type": "local",
+        "command": [
+          "/usr/bin/solidcraft-cli",
+          "mcp"
+        ]
+      },
+      "fal": {
+        "type": "remote",
+        "url": "https://mcp.fal.ai/mcp-relay"
       }
+    },
+    "solidcraft": {
+      "command": [
+        "/usr/bin/solidcraft-cli",
+        "mcp"
+      ],
+      "enabled": true,
+      "type": "local"
     }
   }
 }
