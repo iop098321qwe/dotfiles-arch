@@ -85,3 +85,6 @@ for AI consumption. Keep this section maintained.
 
 Explain the self-audit loop: after any code change, re-check this file
 against the repo and update it. Do not record update notes or logs.
+
+- Always commit `AGENTS.md` changes in a separate `chore` Conventional
+  Commit containing only `AGENTS.md` changes. Never use `docs` for them.

@@ -250,6 +250,9 @@ description: >-
 ## Conventional Commits requirement
 
 - Use Conventional Commits when drafting commit messages.
+- Always commit `AGENTS.md` changes in a separate `chore` Conventional
+  Commit containing only `AGENTS.md` changes. Never use `docs` for them.
+  Include this rule in every `AGENTS.md`.
 - Follow `references/conventional-commits.md` for format and examples.
 - Make the header's short description a standalone changelog entry;
   commit bodies and PR descriptions provide supplemental context only.
