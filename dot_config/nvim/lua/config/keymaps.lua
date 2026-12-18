@@ -2,6 +2,16 @@
 -- Default keymaps that are always set: https://github.com/LazyVim/LazyVim/blob/main/lua/lazyvim/config/keymaps.lua
 -- Add any additional keymaps here
 
+-- Clear native multicursors on Escape while keeping LazyVim's Escape behavior.
+if vim.fn.has('nvim-0.13') == 1 then
+  local multicursor_ns = vim.api.nvim_create_namespace('nvim.multicursor')
+  local escape = vim.fn.maparg('<Esc>', 'n', false, true).callback
+  vim.keymap.set('n', '<Esc>', function()
+    vim.api.nvim_buf_clear_namespace(0, multicursor_ns, 0, -1)
+    return escape and escape() or '<Esc>'
+  end, { expr = true, desc = 'Escape, clear multicursors and search highlighting' })
+end
+
 -- Move cursor left in Insert mode (similar to pressing 'h' in Normal mode)
 vim.api.nvim_set_keymap(
   'i',
