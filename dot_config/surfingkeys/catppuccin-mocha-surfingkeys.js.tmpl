@@ -232,11 +232,6 @@ api.mapkey(";gc", "#3Toggle tab group collapse", () => {
   });
 });
 
-const getTopMessageOrigin = () => {
-  const origin = window.location.origin || "*";
-  return origin === "file://" || origin === "null" ? "*" : origin;
-};
-
 let groupTabWatcherToken = 0;
 
 const getGroupedTabEndStep = (tabs, currentTab) => {
@@ -318,24 +313,9 @@ const watchGroupedTabPlacement = (tabId, initialGroupId) => {
   poll();
 };
 
-const openBuiltinGroupPicker = () => {
-  const origin = getTopMessageOrigin();
-  document.dispatchEvent(new CustomEvent("surfingkeys:ensureFrontEnd"));
-  window.setTimeout(() => {
-    top.postMessage(
-      {
-        surfingkeys_uihost_data: {
-          action: "groupTab",
-          id: `group-tab-${Date.now()}`,
-          origin,
-          toFrontend: true,
-        },
-      },
-      origin,
-    );
-  }, 150);
-};
-
+const builtinGroupPickerKeys = ";gP";
+// Copy the stock binding before replacing it with the placement watcher.
+api.map(builtinGroupPickerKeys, ";G");
 api.unmap(";G");
 api.mapkey(";G", "#3Group this tab", function () {
   api.RUNTIME("getTabs", { queryInfo: { currentWindow: true } }, (tabRes) => {
@@ -346,7 +326,7 @@ api.mapkey(";G", "#3Group this tab", function () {
       return;
     }
     watchGroupedTabPlacement(currentTab.id, currentTab.groupId);
-    openBuiltinGroupPicker();
+    api.Normal.feedkeys(builtinGroupPickerKeys);
   });
 });
 
@@ -2073,20 +2053,40 @@ applyHintTheme(initialTheme);
 
   let timer;
   let stopped = false;
+  let disposed = false;
   let busy = false;
   let previous = "";
+  let previousText;
+  let failures = 0;
+  let refreshPending = false;
+  let cancelRequest;
   let scope;
   let requestId = 0;
   const request = (action, args) => new Promise((resolve, reject) => {
-    const timeout = window.setTimeout(() => reject(new Error("Timeout")), 5000);
-    api.RUNTIME(action, args, (response) => {
+    let settled = false;
+    const finish = (error, response) => {
+      if (settled) return;
+      settled = true;
       window.clearTimeout(timeout);
-      if (response?.error) reject(new Error(response.error));
+      cancelRequest = undefined;
+      if (error) reject(error);
       else resolve(response);
-    });
+    };
+    const timeout = window.setTimeout(() => finish(new Error("Timeout")), 5000);
+    cancelRequest = () => finish(new Error("Cancelled"));
+    try {
+      api.RUNTIME(action, args, (response) => finish(
+        response?.error ? new Error(response.error) : null, response,
+      ));
+    } catch (error) {
+      finish(error);
+    }
   });
   const poll = async () => {
-    if (stopped || busy) return;
+    // Snippet execution can use a hidden extension context. Its visibility
+    // does not reliably describe the tab, so it must not suspend polling.
+    if (stopped || disposed || busy) return;
+    window.clearTimeout(timer);
     busy = true;
     const id = ++requestId;
     try {
@@ -2099,9 +2099,19 @@ applyHintTheme(initialTheme);
         }
         scope = response.scope;
       }
+      if (stopped || disposed || id !== requestId) return;
       const response = await request("request", {
         url: omarchyThemeOptions.paletteUrl,
       });
+      if (stopped || disposed || id !== requestId) return;
+      if (typeof response?.text !== "string") {
+        throw new Error("Invalid palette response");
+      }
+      // Most polls are unchanged: skip parsing, color derivation, and CSS work.
+      if (response.text === previousText) {
+        failures = 0;
+        return;
+      }
       const data = JSON.parse(response.text);
       const palette = resolveOmarchyPalette(data);
       const signature = JSON.stringify(palette);
@@ -2115,7 +2125,11 @@ applyHintTheme(initialTheme);
         applyHintTheme(theme);
         previous = signature;
       }
+      previousText = response.text;
+      failures = 0;
     } catch (error) {
+      if (stopped || disposed || id !== requestId) return;
+      failures = Math.min(failures + 1, 5);
       // Keep the last good theme; a missing file must not interrupt browsing.
       if (!previous && !stopped && !window[stateKey].warned) {
         console.warn("Surfingkeys Omarchy sync:", error.message);
@@ -2123,26 +2137,37 @@ applyHintTheme(initialTheme);
       }
     } finally {
       busy = false;
-      if (!stopped) timer = window.setTimeout(poll, 1000);
+      if (!stopped && !disposed) {
+        const delay = refreshPending ? 0 : Math.min(250 * 2 ** failures, 8000);
+        refreshPending = false;
+        timer = window.setTimeout(poll, delay);
+      }
     }
   };
+  const refresh = () => {
+    window.clearTimeout(timer);
+    failures = 0;
+    if (busy) refreshPending = true;
+    else poll();
+  };
   const onVisible = () => {
-    if (!document.hidden) {
-      window.clearTimeout(timer);
-      poll();
-    }
+    if (!document.hidden) refresh();
   };
   const onPageHide = () => {
     stopped = true;
     ++requestId;
     window.clearTimeout(timer);
+    refreshPending = false;
+    cancelRequest?.();
   };
   const onPageShow = () => {
+    if (disposed) return;
     stopped = false;
-    poll();
+    refresh();
   };
   window[stateKey] = {
     stop() {
+      disposed = true;
       onPageHide();
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("pagehide", onPageHide);
