@@ -223,12 +223,14 @@ task need and user approval.
 
 ### OpenCode Config
 
-- `dot_config/opencode/opencode.json` configures OpenCode.
 - `dot_config/opencode/package-lock.json` locks OpenCode config dependencies.
+- `dot_config/opencode/private_cli.json` configures the OpenCode V2 terminal
+  UI, including dialog and slash-menu navigation.
+- `dot_config/opencode/private_opencode.json` configures OpenCode.
 - `dot_config/opencode/settings.json` configures OpenCode settings.
 - `dot_config/opencode/snippet/*.md` defines OpenCode snippets.
 - `dot_config/opencode/snippet/config.jsonc` configures snippet behavior.
-- `dot_config/opencode/tui.json` configures the OpenCode TUI.
+- `dot_config/opencode/tui.json` provides legacy OpenCode TUI settings.
 
 ### Private App Config
 
@@ -515,6 +517,8 @@ Each `executable_*.desktop` file installs a custom Omarchy web-app launcher.
 
 ## Maintenance
 
+- Commit `AGENTS.md` changes in a separate `chore` Conventional Commit
+  containing only `AGENTS.md` changes.
 - Run the self-audit loop after any code, config, or documentation change.
 - Re-scan the repo structure, tracked files, commands, and workflows.
 - Compare this file to current repository behavior and update mismatches.
