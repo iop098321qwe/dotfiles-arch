@@ -53,20 +53,44 @@ description: >-
      creating the branch.
    - If the repair would materially change the user's intent, ask one short
      clarification question.
-4. Detect the best base branch for this repository.
-   - For `perf/*`, use `develop` unless the user explicitly requests another
-     base. If `develop` is unavailable, stop and ask; never silently fall back.
-   - Apply the following defaults only to other branch types.
-   - Prefer the remote default branch when it can be detected.
-   - If the remote default branch is unavailable, fall back to the first local
-     trunk branch that exists in this order: `develop`, `main`, `master`.
-5. Create and switch to the branch from that base.
-   - Update the base branch first when the repository workflow expects it.
-   - Create the new branch and switch to it.
+4. Resolve the base before creating a branch or editing files.
+   - Honor an explicit user request for a different base.
+   - For `feat/*`, `feature/*`, and `perf/*`, require `develop`. Use the
+     resolver below. Never substitute the remote default, `main`, `master`,
+     or the current checkout. On failure, stop and ask.
+   - Only for other types, prefer the remote default, then the first
+     available local trunk in this order: `develop`, `main`, `master`.
+5. Record the resolved base SHA and create the branch at that commit.
+   Verify `git rev-parse HEAD` in the chosen checkout equals that SHA
+   before editing. Stop on mismatch. This applies to linked worktrees too.
 6. Confirm the result.
    - Report the final branch name.
    - Report the base branch used.
    - Remind the user to push with upstream tracking when they are ready.
+
+## Resolve develop
+
+Run this Bash function with `resolve_develop` in the target repository.
+Use the printed ref only on success. Fall back to a local branch only
+when `origin` or its `develop` branch is absent. A lookup or fetch error
+must stop the workflow.
+
+```bash
+resolve_develop() {
+  if git remote | grep -qx origin; then
+    if git ls-remote --exit-code origin refs/heads/develop >/dev/null; then
+      git fetch origin +refs/heads/develop:refs/remotes/origin/develop ||
+        return 1
+      echo refs/remotes/origin/develop
+      return 0
+    elif [[ $? != 2 ]]; then
+      return 1
+    fi
+  fi
+  git show-ref --verify --quiet refs/heads/develop || return 1
+  echo refs/heads/develop
+}
+```
 
 ## Validation and correction
 

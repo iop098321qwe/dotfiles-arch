@@ -4,7 +4,6 @@
 matches:
   # Inputting next steps for "Complete".
   - trigger: ";nscom"
-    comment: testing
     replace: |-
       Next Steps:
       'Complete'

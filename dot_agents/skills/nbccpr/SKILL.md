@@ -50,10 +50,10 @@ description: >-
   normalization, validation, and branch creation.
 - Read the local specification file through that skill:
   `conventional-branch/references/conventional-branch-specification.md`.
-- Let `conventional-branch` detect the best base branch for the current
-  repo.
-- For `perf/*`, require `develop` unless the user explicitly requests
-  another base. If unavailable, stop and ask.
+- Resolve the base with `conventional-branch` before creating the branch.
+  Both `nbccpr feat` and `nbccpr feature`, along with `nbccpr perf`,
+  require `develop` unless the user explicitly selects another base.
+  Stop and ask if the required base cannot be resolved.
 - Fetch the selected remote base if applicable. Create the branch from
   that base with `git switch -c <branch> <base>` in the current checkout,
   or `git worktree add -b <branch> <path> <base>` for a linked worktree.
@@ -61,6 +61,8 @@ description: >-
   Do not switch to or update a local trunk as an intermediate step.
 - Record the exact branch name created by this step. All later commit
   and push actions must use that branch in the chosen checkout.
+- Before implementation, report the selected base ref and SHA. Verify
+  the new branch's HEAD equals that SHA in the chosen checkout or stop.
 - If the branch or path already exists, do not overwrite it.
 - Do not invent branch prefixes beyond the Conventional Branch
   standard and documented local extensions in the reference.
@@ -95,9 +97,9 @@ description: >-
 - Stage relevant changes only (`git add ...`).
 - Split commits when that produces clearer changelog entries, not only
   when files differ by area.
-- When changes include any `AGENTS.md` or `README.md` file, create a
-  separate `docs` Conventional Commit that contains only those files.
-  Stage them separately and do not combine them with non-doc changes.
+- Commit `README.md` changes separately in a `docs` commit.
+- Commit `AGENTS.md` changes separately in a `chore` commit containing
+  only agent guides. Never include them in a `docs` commit.
 - Never edit or stage `CHANGELOG.md`. If it is modified, stop and ask
   for the release process or tooling that updates it; do not include it
   in commits.

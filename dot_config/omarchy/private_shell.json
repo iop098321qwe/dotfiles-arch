@@ -67,7 +67,7 @@
         },
         {
           "id": "grymm.now-playing",
-          "iconOnly": false
+          "iconOnly": true
         },
         {
           "id": "omarchy.keyboard-layout"
@@ -103,16 +103,16 @@
     "position": "top"
   },
   "cloneSourceRestores": [
-    "grymm.menu",
     "grymm.image-picker",
     "grymm.clipboard",
-    "grymm.emojis"
+    "grymm.emojis",
+    "grymm.menu"
   ],
   "disabledPlugins": [
-    "omarchy.menu",
     "omarchy.image-picker",
     "omarchy.clipboard",
-    "omarchy.emojis"
+    "omarchy.emojis",
+    "omarchy.menu"
   ],
   "dock": {
     "background": "auto",

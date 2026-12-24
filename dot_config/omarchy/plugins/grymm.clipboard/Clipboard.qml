@@ -13,6 +13,7 @@ Item {
   property string omarchyPath: Quickshell.env("OMARCHY_PATH")
   property bool opened: false
   property string filterText: ""
+  property bool searchMode: false
   property int selectedIndex: 0
   property bool cursorActive: false
   property bool clearConfirmOpen: false
@@ -51,6 +52,7 @@ Item {
   property int historyLimit: 500
 
   function open(payloadJson) {
+    root.searchMode = false
     root.opened = true
     root.filterText = ""
     root.selectedIndex = 0
@@ -380,10 +382,27 @@ Item {
     }
   }
 
+  function sendSelected(row) {
+    if (!row || row.entryType === "file" || sendProc.running) return
+    var entry = root.history[row.historyIndex]
+    if (!entry) return
+    var command = [root.omarchyPath + "/bin/omarchy-clipboard-send"]
+    if (row.entryType === "image") {
+      command.push("image", row.mime, row.path)
+    } else {
+      command.push("text")
+      sendProc.payload = entry.text
+      sendProc.stdinEnabled = true
+    }
+    root.close()
+    sendProc.command = command
+    sendProc.running = true
+  }
+
   function openSelected(row) {
     if (!row) return
     root.opened = false
-    Quickshell.execDetached([root.omarchyPath + "/bin/omarchy-clipboard-open", "--history-index", String(row.historyIndex)])
+    Util.execArgv([root.omarchyPath + "/bin/omarchy-clipboard-open", "--history-index", String(row.historyIndex)])
   }
 
   Component.onCompleted: initProc.running = true
@@ -472,6 +491,18 @@ Item {
     }
   }
 
+  Process {
+    id: sendProc
+    property string payload: ""
+    onStarted: {
+      if (stdinEnabled) {
+        write(payload)
+        payload = ""
+        stdinEnabled = false
+      }
+    }
+  }
+
   // Re-offers the dropped selection via persist.sh after the source app exits,
   // only when the live Wayland clipboard is still empty. A restore that was
   // skipped or failed has no echo to wait for.
@@ -541,21 +572,27 @@ Item {
             return
           }
 
-          if (event.key === Qt.Key_Escape) {
-            if (root.filterText) root.setFilter("")
+          const nav = !root.searchMode && event.modifiers === Qt.NoModifier
+          if (nav && event.key === Qt.Key_Slash) {
+            root.searchMode = true
+            event.accepted = true
+          } else if (event.key === Qt.Key_Escape) {
+            if (event.isAutoRepeat) { event.accepted = true; return }
+            if (root.searchMode) root.searchMode = false
+            else if (root.filterText) root.setFilter("")
             else root.close()
             event.accepted = true
-          } else if (Util.editsFilter(event, root.filterText)) {
+          } else if (root.searchMode && Util.editsFilter(event, root.filterText)) {
             root.setFilter(Util.editedFilter(event, root.filterText))
             event.accepted = true
           } else if (event.key === Qt.Key_Delete) {
             if (event.modifiers & Qt.ShiftModifier) root.requestClearHistory()
             else root.removeDisplayIndex(root.selectedIndex)
             event.accepted = true
-          } else if (event.key === Qt.Key_Up || (event.modifiers === Qt.ControlModifier && event.key === Qt.Key_K)) {
+          } else if (event.key === Qt.Key_Up || (nav && event.key === Qt.Key_K)) {
             root.select(-1)
             event.accepted = true
-          } else if (event.key === Qt.Key_Down || (event.modifiers === Qt.ControlModifier && event.key === Qt.Key_J)) {
+          } else if (event.key === Qt.Key_Down || (nav && event.key === Qt.Key_J)) {
             root.select(1)
             event.accepted = true
           } else if (event.key === Qt.Key_PageUp) {
@@ -571,12 +608,14 @@ Item {
             root.selectAbsolute(displayModel.count - 1)
             event.accepted = true
           } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-            if (root.cursorActive && (event.modifiers & Qt.AltModifier)) root.openIndex(root.selectedIndex)
+            if ((event.modifiers & ~Qt.KeypadModifier) === Qt.ControlModifier) {
+              if (root.cursorActive && root.selectedIndex < displayModel.count) root.sendSelected(displayModel.get(root.selectedIndex))
+            } else if (root.cursorActive && (event.modifiers & Qt.AltModifier)) root.openIndex(root.selectedIndex)
             else if (root.cursorActive && (event.modifiers & Qt.ShiftModifier)) root.copyIndex(root.selectedIndex)
             else if (root.cursorActive) root.activateIndex(root.selectedIndex)
             else if (displayModel.count > 0) root.cursorActive = true
             event.accepted = true
-          } else if (event.text && event.text.length === 1 && event.text.charCodeAt(0) >= 32 && event.text.charCodeAt(0) !== 127) {
+          } else if (root.searchMode && event.text && event.text.length === 1 && event.text.charCodeAt(0) >= 32 && event.text.charCodeAt(0) !== 127) {
             root.setFilter(root.filterText + event.text)
             event.accepted = true
           }
@@ -622,7 +661,7 @@ Item {
             anchors.right: clearHistoryButton.left
             anchors.rightMargin: Style.spacing.sm
             anchors.verticalCenter: parent.verticalCenter
-            text: root.filterText || Commons.I18n.t("clipboard.search")
+            text: root.searchMode ? "/ " + root.filterText : root.filterText || Commons.I18n.t("clipboard.search")
             color: root.foreground
             opacity: root.filterText ? 1 : 0.58
             font.family: root.fontFamily
@@ -832,6 +871,15 @@ Item {
                   iconText: "󰏌"
                   text: Commons.I18n.t("common.open")
                   onClicked: root.openIndex(root.selectedIndex)
+                }
+
+                PreviewAction {
+                  id: sendAction
+                  visible: previewPane.activeRow !== null && previewPane.activeRow.entryType !== "file"
+                  enabled: !sendProc.running
+                  iconText: "󰒊"
+                  text: Commons.I18n.t("clipboard.send")
+                  onClicked: root.sendSelected(previewPane.activeRow)
                 }
               }
             }

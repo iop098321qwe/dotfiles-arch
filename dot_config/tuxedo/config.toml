@@ -15,3 +15,4 @@ show_task_count = true
 show_blocked = true
 relative_dates = false
 week_start = "sunday"
+priorities = ["A", "B", "C", "D", "E"]

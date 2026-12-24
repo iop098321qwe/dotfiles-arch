@@ -137,7 +137,7 @@ description: >-
 
 ## Name branches
 
-- Allow only these creatable branch prefixes: `feature/`, `bugfix/`,
+- Allow only these creatable branch prefixes: `feature/`, `feat/`, `bugfix/`,
   `hotfix/`, `release/`, `docs/`, `test/`, `refactor/`, `perf/`, and `chore/`.
 - Use `perf/` for performance improvements affecting speed, memory, or
   resource usage.
@@ -146,19 +146,15 @@ description: >-
 - Do not create `main`, `master`, or `develop` unless the user explicitly
   requests it.
 - Do not create a bare `docs` branch name. Treat `docs` as a prefix only.
-- Create `hotfix/*` branches from `main`, or `master` when `master` is the
-  repository's default/main branch.
-- Create all other allowed branch types from `develop`.
-- Always base `perf/*` on `develop` unless the user explicitly requests
-  another base. If `develop` is unavailable, stop and ask rather than
-  silently falling back to another branch.
+- Delegate base selection and verification to `conventional-branch`.
+  Its rules also govern both feature aliases in `nbccpr` workflows.
 - For documentation requests, create `docs/<short-description>` and derive a
   descriptive lowercase kebab-case slug from the requested doc changes.
 - Avoid generic docs slugs like `update-docs` or `misc`; include the docs area
   and intent when possible.
 - Use `prefix/short-description` with a lowercase kebab-case description.
 - Validate creatable names with
-  `^(feature|bugfix|hotfix|release|docs|test|refactor|perf|chore)\/[a-z0-9]+(?:-[a-z0-9]+)*$`.
+  `^(feature|feat|bugfix|hotfix|release|docs|test|refactor|perf|chore)\/[a-z0-9]+(?:-[a-z0-9]+)*$`.
 - Valid examples: `feature/add-sso-login`, `bugfix/fix-null-check`,
   `docs/update-api-auth-guide`, `perf/optimize-query`.
 - Invalid examples: `main/foo`, `master/foo`, `develop/foo`, `Feature/new-ui`,

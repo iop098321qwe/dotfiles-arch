@@ -34,12 +34,15 @@ Item {
   property int applySerial: 0
   property string doneFile: ""
   property string filterText: ""
+  property bool searchMode: false
   property var doneFilesToRelease: []
   // Themes and backgrounds open from rows the shell already holds, so the
   // picker shows without waiting on a directory scan; each open refreshes them
   // behind it.
   property string themeRows: ""
   property bool themeMode: false
+  // A caller's generic picker over theme previews, opened with --theme-delete.
+  property bool themeDeleteMode: false
   property bool themeOpenPending: false
   property string backgroundRows: ""
   property bool backgroundMode: false
@@ -238,7 +241,7 @@ Item {
   }
 
   function applySelected() {
-    if (themeMode && (deleteThemeProc.running || awaitingDeleteRefresh)) return
+    if ((themeMode || themeDeleteMode) && (deleteThemeProc.running || awaitingDeleteRefresh)) return
     var path = currentPath()
 
     if (themeMode) {
@@ -334,6 +337,8 @@ Item {
 
     requestSerial += 1
     themeMode = false
+    themeDeleteMode = false
+    searchMode = false
     themeOpenPending = false
     backgroundMode = false
     backgroundOpenPending = false
@@ -487,7 +492,7 @@ Item {
       if (rows) {
         openBackgroundRows()
       } else {
-        Util.execDetached("omarchy-notification-send \"$(omarchy-i18n theme.noBackground)\" -t 2000")
+        Util.notify(Commons.I18n.t("theme.noBackground"))
       }
     } else if (changed && backgroundMode && opened) {
       if (rows) {
@@ -497,7 +502,7 @@ Item {
       } else {
         backgroundMode = false
         root.opened = false
-        Util.execDetached("omarchy-notification-send \"$(omarchy-i18n theme.noBackground)\" -t 2000")
+        Util.notify(Commons.I18n.t("theme.noBackground"))
       }
     }
   }
@@ -523,7 +528,7 @@ Item {
   }
 
   function canDeleteSelectedTheme() {
-    return themeMode && !deleteThemeProc.running && !awaitingDeleteRefresh && stockThemesKnown && ImagePickerModel.canDeleteTheme(selectedThemeName(), extraThemeNames, stockThemeNames)
+    return (themeMode || themeDeleteMode) && !deleteThemeProc.running && !awaitingDeleteRefresh && stockThemesKnown && ImagePickerModel.canDeleteTheme(selectedThemeName(), extraThemeNames, stockThemeNames)
   }
 
   function requestDeleteSelectedTheme() {
@@ -552,13 +557,15 @@ Item {
   }
 
   function updateThemeRows(rows) {
-    var changed = rows !== themeRows
+    // Measured against the rows on screen: the theme switcher's generic open
+    // shows rows that never pass through themeRows.
+    var changed = rows !== imageRows
     themeRows = rows
 
     if (themeOpenPending) {
       themeOpenPending = false
       if (rows) openThemeRows()
-    } else if (changed && rows && themeMode && opened) {
+    } else if (changed && rows && (themeMode || themeDeleteMode) && opened) {
       // A theme was added or removed since the rows were last read. Keep the
       // user's place in the carousel rather than jumping back to the current;
       // a just-deleted selection lands on the theme before it.
@@ -761,6 +768,11 @@ Item {
     var labels = args.showLabels === true || args.showLabels === "true"
     var filter = args.filterable === true || args.filterable === "true"
     openSelector(dirs, rows, sel, selFile, doneF, labels, filter)
+    if (args.themeDelete === true || args.themeDelete === "true") {
+      themeDeleteMode = true
+      refreshExtraThemes()
+      refreshStockThemes()
+    }
   }
 
   function close() {
@@ -876,8 +888,15 @@ Item {
               }
               return
             }
-            if (event.key === Qt.Key_Escape) {
-              if (root.filterText) {
+            const nav = !root.searchMode && event.modifiers === Qt.NoModifier
+            if (root.filterable && nav && event.key === Qt.Key_Slash) {
+              root.searchMode = true
+              event.accepted = true
+            } else if (event.key === Qt.Key_Escape) {
+              if (event.isAutoRepeat) { event.accepted = true; return }
+              if (root.searchMode) {
+                root.searchMode = false
+              } else if (root.filterText) {
                 root.updateFilter("")
               } else {
                 root.cancel()
@@ -889,19 +908,18 @@ Item {
             } else if (event.key === Qt.Key_Delete && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))) {
               root.requestDeleteSelectedTheme()
               event.accepted = true
-            } else if (root.filterable && Util.editsFilter(event, root.filterText)) {
+            } else if (root.searchMode && Util.editsFilter(event, root.filterText)) {
               root.updateFilter(Util.editedFilter(event, root.filterText))
               event.accepted = true
-            } else if (Util.readingKey(event) === Qt.Key_Left
-                || (event.modifiers === Qt.ControlModifier && event.key === Qt.Key_H)
+            } else if (Util.readingKey(event) === Qt.Key_Left || (nav && event.key === Qt.Key_H)
                 || (event.key === Qt.Key_Tab && event.modifiers & Qt.ShiftModifier) || event.key === Qt.Key_Backtab) {
               root.selectFromKeyboard(-1)
               event.accepted = true
             } else if (Util.readingKey(event) === Qt.Key_Right || event.key === Qt.Key_Tab
-                || (event.modifiers === Qt.ControlModifier && event.key === Qt.Key_L)) {
+                || (nav && event.key === Qt.Key_L)) {
               root.selectFromKeyboard(1)
               event.accepted = true
-            } else if (root.filterable && event.text && event.text.length === 1 && event.text.charCodeAt(0) >= 32 && event.text.charCodeAt(0) !== 127 && (event.modifiers === Qt.NoModifier || event.modifiers === Qt.ShiftModifier)) {
+            } else if (root.searchMode && event.text && event.text.length === 1 && event.text.charCodeAt(0) >= 32 && event.text.charCodeAt(0) !== 127 && (event.modifiers === Qt.NoModifier || event.modifiers === Qt.ShiftModifier)) {
               root.updateFilter(root.filterText + event.text)
               event.accepted = true
             }
@@ -1052,12 +1070,12 @@ Item {
 
         Text {
           textFormat: Text.PlainText
-          visible: root.filterable && root.filterText
+          visible: root.filterable && (root.searchMode || root.filterText.length > 0)
           anchors.top: selectedLabel.bottom
           anchors.topMargin: Style.space(8)
           anchors.horizontalCenter: carousel.horizontalCenter
           width: root.expandedWidth
-          text: root.filterText
+          text: root.searchMode ? "/ " + root.filterText : root.filterText
           color: root.foreground
           opacity: 0.85
           style: Text.Outline
