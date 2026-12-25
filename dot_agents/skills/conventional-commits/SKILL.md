@@ -118,6 +118,10 @@ description: >-
 ## Resolve mixed changes
 
 - Prefer multiple commits when changes naturally fit different types or scopes.
+- Always use `chore(zensical):` for each Zensical setup commit, including
+  the Pages workflow, ignore rules, configuration, sample pages, links to
+  root documents, and initial site build. Keep actual edits to the linked
+  documents separate. Use `docs:` for routine documentation changes.
 - Split commits when separate changes would read more clearly as separate
   changelog entries.
 - Always split README.md updates into their own `docs` commit and include
