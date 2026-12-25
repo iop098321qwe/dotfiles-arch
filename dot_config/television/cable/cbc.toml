@@ -1,0 +1,8 @@
+[metadata]
+name = "cbc"
+description = "Search installed CBC commands and aliases by description"
+requirements = ["python3"]
+
+[source]
+command = "python3 ~/.config/television/picker.py list cbc"
+output = "{split:—:0|trim}"

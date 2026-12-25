@@ -26,4 +26,4 @@ exec tmux display-popup -E -c "$client" -t "$pane" -w 80% -h 70% \
   -d "$directory" -T 'Sesh' -b rounded \
   -s "bg=$background,fg=$foreground" \
   -S "bg=$background,fg=$accent" \
-  tv sesh
+  -e "TV_TMUX_CLIENT=$client" tv sesh

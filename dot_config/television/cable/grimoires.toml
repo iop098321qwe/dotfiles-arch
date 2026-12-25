@@ -1,0 +1,20 @@
+[metadata]
+name = "grimoires"
+description = "Find Markdown notes and open in Neovim"
+requirements = ["python3", "fd", "bat", "nvim"]
+
+[source]
+command = "python3 ~/.config/television/picker.py list grimoires"
+display = "{split:|:1}"
+output = "{split:|:2}"
+
+[preview]
+command = "python3 ~/.config/television/picker.py preview {split:|:0}"
+
+[keybindings]
+enter = "actions:edit"
+
+[actions.edit]
+description = "Open note"
+command = "python3 ~/.config/television/picker.py edit {split:|:0}"
+mode = "execute"

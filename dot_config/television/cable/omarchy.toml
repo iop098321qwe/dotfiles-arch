@@ -1,0 +1,7 @@
+[metadata]
+name = "omarchy"
+description = "Search Omarchy commands and descriptions without executing them"
+requirements = ["omarchy"]
+
+[source]
+command = "omarchy commands | sed -n 's/^  omarchy /omarchy /p'"

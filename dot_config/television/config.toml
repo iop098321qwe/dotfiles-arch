@@ -209,13 +209,20 @@ fallback_channel = "files"
 # ```
 "alias" = ["alias", "unalias"]
 "env" = ["export", "unset"]
-"dirs" = ["cd", "ls", "rmdir", "z"]
+"dirs" = ["cd", "ls", "rmdir"]
+"zoxide" = ["z"]
+"chezmoi" = ["chezmoi edit"]
+"man-pages" = ["man"]
+"cbc" = ["cbc"]
 "files" = [
   "cat",
   "less",
   "head",
   "tail",
   "vim",
+  "nvim",
+  "hx",
+  "code",
   "nano",
   "bat",
   "cp",
@@ -235,6 +242,7 @@ fallback_channel = "files"
 "git-diff" = ["git add", "git restore"]
 "git-branch" = [
   "git checkout",
+  "git switch",
   "git branch",
   "git merge",
   "git rebase",
@@ -243,7 +251,6 @@ fallback_channel = "files"
 ]
 "git-log" = ["git log", "git show"]
 "docker-images" = ["docker run"]
-"git-repos" = ["nvim", "code", "hx", "git clone"]
 
 
 [shell_integration.keybindings]

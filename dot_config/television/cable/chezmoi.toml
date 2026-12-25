@@ -1,0 +1,20 @@
+[metadata]
+name = "chezmoi"
+description = "Browse managed files, preview differences and edit sources"
+requirements = ["chezmoi", "python3"]
+
+[source]
+command = "python3 ~/.config/television/picker.py list chezmoi"
+display = "{split:|:1}"
+output = "{split:|:2}"
+
+[preview]
+command = "python3 ~/.config/television/picker.py preview {split:|:0}"
+
+[keybindings]
+enter = "actions:edit"
+
+[actions.edit]
+description = "Edit with chezmoi"
+command = "python3 ~/.config/television/picker.py edit {split:|:0}"
+mode = "execute"

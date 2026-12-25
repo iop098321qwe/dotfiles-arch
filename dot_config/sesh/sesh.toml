@@ -1,0 +1,23 @@
+[[session]]
+name = "HOME"
+path = "~"
+
+[[session]]
+name = "grymms_grimoires"
+path = "~/Documents/grymms_grimoires"
+
+[[session]]
+name = "dotfiles"
+path = "~/.local/share/chezmoi"
+
+[[session]]
+name = "config"
+path = "~/.config"
+
+[[session]]
+name = "repos"
+path = "~/Documents/github_repositories"
+
+[[session]]
+name = "downloads"
+path = "~/Downloads"

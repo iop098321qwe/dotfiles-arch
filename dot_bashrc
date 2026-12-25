@@ -31,6 +31,11 @@ source ~/.sources.sh
 # Atuin
 eval "$(atuin init bash)"
 
+# Keep Atuin history and fzf's Alt-C; Television owns smart completion.
+if command -v tv >/dev/null && [[ -r ~/.config/television/completion.bash ]]; then
+  source ~/.config/television/completion.bash
+fi
+
 # Atuin registers BLE_ONLOAD hooks, so it supports loading before ble.sh.
 # Let Readline integrations finish first, then import their bindings once.
 source /usr/share/blesh/ble.sh 2>/dev/null || true

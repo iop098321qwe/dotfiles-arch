@@ -1,26 +1,39 @@
 [metadata]
 name = "sesh"
-description = "Session manager integrating tmux sessions, zoxide directories, and config paths"
-requirements = [ "sesh", "fd",]
+description = "Workspaces • Ctrl-S: running, projects, favorites, recent, directories"
+requirements = ["python3", "tmux", "sesh", "fd", "zoxide"]
 
 [source]
-command = [ "sesh list --icons", "sesh list -t --icons", "sesh list -c --icons", "sesh list -z --icons", "fd -H -d 2 -t d -E .Trash . ~",]
-ansi = true
-output = "{strip_ansi|split: :1..|join: }"
+command = [
+  "python3 ~/.config/television/picker.py list all",
+  "python3 ~/.config/television/picker.py list running",
+  "python3 ~/.config/television/picker.py list projects",
+  "python3 ~/.config/television/picker.py list favorites",
+  "python3 ~/.config/television/picker.py list recent",
+  "python3 ~/.config/television/picker.py list dirs",
+]
+display = "{split:|:1}"
+output = "{split:|:2}"
 
 [preview]
-command = "sesh preview '{strip_ansi|split: :1..|join: }'"
+command = "python3 ~/.config/television/picker.py preview {split:|:0}"
 
 [keybindings]
 enter = "actions:connect"
-ctrl-d = [ "actions:kill_session", "reload_source",]
+ctrl-d = "actions:kill_session"
+ctrl-y = "actions:copy"
 
 [actions.connect]
-description = "Connect to selected session"
-command = "sesh connect '{strip_ansi|split: :1..|join: }'"
+description = "Open workspace"
+command = "python3 ~/.config/television/picker.py connect {split:|:0}"
 mode = "execute"
 
 [actions.kill_session]
-description = "Kill selected tmux session (press Ctrl+r to reload)"
-command = "tmux kill-session -t '{strip_ansi|split: :1..|join: }'"
+description = "Confirm closing a running session in tmux"
+command = "python3 ~/.config/television/picker.py kill {split:|:0}"
+mode = "execute"
+
+[actions.copy]
+description = "Copy directory path"
+command = "python3 ~/.config/television/picker.py copy {split:|:0}"
 mode = "fork"
