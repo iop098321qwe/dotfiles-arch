@@ -242,7 +242,10 @@ task need and user approval.
 
 ### Television And Yazi Config
 
+- `dot_config/sesh/sesh.toml` defines shell-only activity sessions.
 - `dot_config/television/config.toml` configures Television.
+- `dot_config/television/picker.py` discovers and opens workspaces by path.
+- `dot_config/television/completion.bash` binds the Bash picker to Ctrl-T.
 - `dot_config/television/themes/symlink_omarchy.toml` links Television to
   the generated active Omarchy theme using a home-relative link.
 - `dot_config/television/cable/*.toml` defines Television cable sources.
