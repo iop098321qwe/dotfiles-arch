@@ -25,6 +25,17 @@ require('lspconfig').harper_ls.setup {
 local host = "luafile " .. vim.env.HOME .. "/.Surfingkeys_NativeMessagingHosts/server.lua"
 if vim.tbl_contains(vim.v.argv, host) then
   vim.o.guifont = "JetBrainsMono Nerd Font:h16"
+
+  -- Surfingkeys closes the overlay on write. Quitting the host at the
+  -- same time can drop the edit before the browser receives it.
+  vim.api.nvim_create_autocmd("BufEnter", {
+    pattern = "surfingkeys://*",
+    callback = function(event)
+      vim.keymap.set("n", "ZZ", function()
+        return vim.bo.modified and "<Cmd>write<CR>" or "ZZ"
+      end, { buffer = event.buf, expr = true, desc = "Save and close Surfingkeys" })
+    end,
+  })
 else
   require("octo")
 end
