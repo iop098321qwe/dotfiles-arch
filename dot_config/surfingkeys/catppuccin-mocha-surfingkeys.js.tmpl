@@ -1378,7 +1378,9 @@ const renderTheme = (mochaPalette) => {
   }
 
   /* === Vim-style editor overlay === */
-  #sk_editor {
+  #sk_editor, #sk_nvim {
+    position: fixed;
+    box-sizing: border-box;
     background: ${mochaPalette.base} !important;
     color: ${mochaPalette.text} !important;
     border: var(--sk-panel-border, 2px solid ${contrastBorderColor});
@@ -1391,6 +1393,30 @@ const renderTheme = (mochaPalette) => {
     height: auto !important;
     max-height: none !important;
     box-shadow: ${heavyShadow};
+  }
+
+  #sk_nvim {
+    overflow: hidden;
+    --sk-editor-blur: 10px;
+  }
+
+  /* Surfingkeys 1.19 scales the outer box but draws a device-sized child.
+     Frame that child so the last columns and status line stay visible. */
+  #sk_nvim[style*="scale("] {
+    overflow: visible;
+    background: transparent !important;
+    border-color: transparent;
+    box-shadow: none;
+  }
+
+  #sk_nvim[style*="scale("] > div {
+    border-radius: inherit;
+    outline: var(--sk-panel-border);
+    box-shadow: ${heavyShadow} !important;
+  }
+
+  @media (prefers-reduced-transparency: reduce) {
+    #sk_nvim { --sk-editor-blur: 0px; }
   }
 
   #sk_editor .ace_scroller,
@@ -1917,20 +1943,6 @@ const renderTheme = (mochaPalette) => {
 
   div.sk_arrow[dir=down] > div:nth-of-type(2) { border-top: 10px solid ${mochaPalette.text}; }
   div.sk_arrow[dir=up] > div:nth-of-type(2) { top: 2px; border-bottom: 10px solid ${mochaPalette.text}; }
-
-  /* === Editor / NVim overlay === */
-  #sk_nvim {
-    position: fixed;
-    top: 10%;
-    left: 10%;
-    width: 80%;
-    height: 30%;
-    border: var(--sk-panel-border, 2px solid ${contrastBorderColor});
-    border-radius: var(--sk-radius-lg);
-    background: ${softBackdrop};
-    box-shadow: ${heavyShadow};
-    backdrop-filter: blur(12px);
-  }
 
   @media (prefers-reduced-motion: reduce) {
     .sk_theme *,
