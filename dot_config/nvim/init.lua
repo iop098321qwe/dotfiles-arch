@@ -20,4 +20,11 @@ require('lspconfig').harper_ls.setup {
     }
   }
 }
-require("octo")
+-- Surfingkeys starts its headless host before attaching the first UI.
+-- Defer Octo's GitHub scope check until an Octo command is actually used.
+local host = "luafile " .. vim.env.HOME .. "/.Surfingkeys_NativeMessagingHosts/server.lua"
+if vim.tbl_contains(vim.v.argv, host) then
+  vim.o.guifont = "JetBrainsMono Nerd Font:h16"
+else
+  require("octo")
+end
