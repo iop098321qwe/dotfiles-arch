@@ -7,6 +7,10 @@ settings.modeAfterYank = "Normal";
 settings.smoothScroll = false;
 
 settings.repeatThreshold = 100;
+
+// Keep Ace Vim as the default even when the Neovim host is connected.
+settings.useNeovim = false;
+
 // Replace Surfingkeys' built-in Baidu search alias so `sb` uses Brave.
 api.removeSearchAlias("b");
 api.addSearchAlias("b", "brave", "https://search.brave.com/search?q=");
@@ -16,14 +20,41 @@ api.addSearchAlias("b", "brave", "https://search.brave.com/search?q=");
 // Map `jj` to Escape in insert mode for Surfingkeys
 api.imap("jj", "<Esc>");
 
+// Only send editable, non-password text fields to the native host.
+api.imapkey("<Ctrl-Alt-i>", "#15Open Neovim for current input", () => {
+  const notify = (message) => api.Front.showBanner(message, 4000);
+  const field = document.activeElement;
+  const editable = () => field?.isConnected && !field.readOnly &&
+    !field.disabled && (field.localName === "textarea" ||
+      (field.localName === "input" &&
+        ["text", "search", "url", "tel", "email"].includes(field.type)));
+  if (!editable()) return notify("Neovim needs an editable text field");
+
+  // The background reports host readiness independently of our preference.
+  api.RUNTIME("getSettings", {}, (reply) => {
+    if (field !== document.activeElement || !editable()) return;
+    if (!reply?.settings?.useNeovim) {
+      return notify("Neovim is unavailable. Use Ctrl+I for Ace Vim.");
+    }
+    const value = field.value;
+    field.blur();
+    api.Front.showEditor(value, (text) => {
+      if (!editable()) return notify("The original field is unavailable");
+      field.value = text;
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      field.dispatchEvent(new Event("change", { bubbles: true }));
+    }, field.localName, true);
+  });
+});
+
 // Map `jj` to Escape specifically inside the ACE Vim editor
 api.aceVimMap("jj", "<Esc>", "insert");
 
 // Map `ZZ` in Ace Vim Editor to save and quit
-api.aceVimMap("ZZ", ":wq", "normal");
+api.aceVimMap("ZZ", ":wq<CR>", "normal");
 
 // Map `ZQ` in Ace Vim Editor to quit
-api.aceVimMap("ZQ", ":q!", "normal");
+api.aceVimMap("ZQ", ":q!<CR>", "normal");
 
 // Map `fj` in Ace Vim Editor to format the first ticket on the line
 api.aceVimMap(
@@ -1378,7 +1409,9 @@ const renderTheme = (mochaPalette) => {
   }
 
   /* === Vim-style editor overlay === */
-  #sk_editor {
+  #sk_editor, #sk_nvim {
+    position: fixed;
+    box-sizing: border-box;
     background: ${mochaPalette.base} !important;
     color: ${mochaPalette.text} !important;
     border: var(--sk-panel-border, 2px solid ${contrastBorderColor});
@@ -1391,6 +1424,30 @@ const renderTheme = (mochaPalette) => {
     height: auto !important;
     max-height: none !important;
     box-shadow: ${heavyShadow};
+  }
+
+  #sk_nvim {
+    overflow: hidden;
+    --sk-editor-blur: 10px;
+  }
+
+  /* Surfingkeys 1.19 scales the outer box but draws a device-sized child.
+     Frame that child so the last columns and status line stay visible. */
+  #sk_nvim[style*="scale("] {
+    overflow: visible;
+    background: transparent !important;
+    border-color: transparent;
+    box-shadow: none;
+  }
+
+  #sk_nvim[style*="scale("] > div {
+    border-radius: inherit;
+    outline: var(--sk-panel-border);
+    box-shadow: ${heavyShadow} !important;
+  }
+
+  @media (prefers-reduced-transparency: reduce) {
+    #sk_nvim { --sk-editor-blur: 0px; }
   }
 
   #sk_editor .ace_scroller,
@@ -1917,20 +1974,6 @@ const renderTheme = (mochaPalette) => {
 
   div.sk_arrow[dir=down] > div:nth-of-type(2) { border-top: 10px solid ${mochaPalette.text}; }
   div.sk_arrow[dir=up] > div:nth-of-type(2) { top: 2px; border-bottom: 10px solid ${mochaPalette.text}; }
-
-  /* === Editor / NVim overlay === */
-  #sk_nvim {
-    position: fixed;
-    top: 10%;
-    left: 10%;
-    width: 80%;
-    height: 30%;
-    border: var(--sk-panel-border, 2px solid ${contrastBorderColor});
-    border-radius: var(--sk-radius-lg);
-    background: ${softBackdrop};
-    box-shadow: ${heavyShadow};
-    backdrop-filter: blur(12px);
-  }
 
   @media (prefers-reduced-motion: reduce) {
     .sk_theme *,
