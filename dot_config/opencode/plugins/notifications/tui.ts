@@ -1,7 +1,9 @@
 import { Plugin } from "@opencode/plugin/tui"
 import type { AttentionSoundName } from "@opencode/plugin/tui/context"
 import { execFile } from "node:child_process"
-import { basename } from "node:path"
+import { readFileSync } from "node:fs"
+import { homedir } from "node:os"
+import { basename, join } from "node:path"
 
 // Desktop timing is in milliseconds. Omarchy keeps critical alerts until dismissed.
 // Set when to "off" to mute just the popup, or sound to false to mute the chime.
@@ -23,6 +25,14 @@ const rules: Record<"done" | "permission" | "question" | "error" | "subagent", R
 export default Plugin.define({
   id: "grymm.notifications",
   setup({ data, renderer, attention, ui }) {
+    // Bind clicks to this TUI, even if the notification outlives its process.
+    const config = process.env.XDG_CONFIG_HOME || join(homedir(), ".config")
+    const helper = join(config, "opencode/plugins/notifications/focus.py")
+    const stat = readFileSync("/proc/self/stat", "utf8")
+    const started = stat.slice(stat.lastIndexOf(")") + 2).split(" ")[19]
+    const action = ["/usr/bin/python3", "-I", helper, String(process.pid), started]
+    if (process.env.TMUX && process.env.TMUX_PANE) action.push(process.env.TMUX, process.env.TMUX_PANE)
+
     let blurred = false
     const focus = () => { blurred = false }
     const blur = () => { blurred = true }
@@ -43,11 +53,10 @@ export default Plugin.define({
       if (rule.when === "off" || (rule.when === "blurred" && !blurred)) return
 
       const args = [
-        "-a", "OpenCode", "-p", "-u", rule.urgency, "-t", String(rule.timeout),
-        "-h", "boolean:omarchy-plain-body:true", "-h", "boolean:suppress-sound:true",
-        "--", title, message,
+        "notification", "send", "--app-name", "OpenCode", "-p", "-u", rule.urgency,
+        "-t", String(rule.timeout), `--body-text=${message}`, title, "--exec", ...action,
       ]
-      execFile("notify-send", args, { timeout: 3000 }, (error, stdout) => {
+      execFile("omarchy", args, { timeout: 3000 }, (error, stdout) => {
         if (error) {
           void attention.notify({ title, message, notification: { when: "always" }, sound: false })
           return
