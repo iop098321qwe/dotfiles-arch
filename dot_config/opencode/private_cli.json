@@ -1,5 +1,6 @@
 {
   "$schema": "https://opencode.ai/v2/cli.json",
+  "plugins": ["*", "-opencode.notifications"],
   "keybinds": {
     "dialog.select.next": ["down", "ctrl+n", "ctrl+j"],
     "dialog.select.prev": ["up", "ctrl+p", "ctrl+k"],
