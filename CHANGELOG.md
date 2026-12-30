@@ -2,6 +2,29 @@
 
 All notable changes to this project will be documented in this file. See [commit-and-tag-version](https://github.com/absolute-version/commit-and-tag-version) for commit guidelines.
 
+## [0.2.1](https://github.com/iop098321qwe/dotfiles-arch/compare/v0.2.0...v0.2.1) (2026-12-30)
+
+### Features
+
+* **conventional-commits:** classify Zensical setup as chore(zensical) ([39fe2d5](https://github.com/iop098321qwe/dotfiles-arch/commit/39fe2d5a19f5f1d35bc118ec2b47aa6decd30dcf))
+* **opencode:** add configurable desktop notifications ([5976429](https://github.com/iop098321qwe/dotfiles-arch/commit/5976429835effd346d41325d530dc91708e78896))
+* **opencode:** add docs, perf and refactor workflow snippets ([a1c470c](https://github.com/iop098321qwe/dotfiles-arch/commit/a1c470c3e6b9b01601ab5720fcdb47561d88bb29))
+* **opencode:** enable Ctrl+J/K in dialogs and slash menus ([6b888af](https://github.com/iop098321qwe/dotfiles-arch/commit/6b888af3bad0fe52c82e42ed6116efcd8bd646ee))
+* **opencode:** focus the originating terminal from desktop alerts ([1ab3e87](https://github.com/iop098321qwe/dotfiles-arch/commit/1ab3e87cbf02e6bd82442f7319a68d0730a0beab))
+* **opencode:** open the originating session tab from desktop alerts ([6aa8917](https://github.com/iop098321qwe/dotfiles-arch/commit/6aa89174600ad1a794d15bbb38b0f8d83d3c78ad))
+* **opencode:** show completion alerts while the terminal is focused ([2703ca2](https://github.com/iop098321qwe/dotfiles-arch/commit/2703ca212e3a9f7c67f14d6dfd1d7b13c282086a))
+* **plugins:** update custom Omarchy plugins to 4.6.0 ([d772748](https://github.com/iop098321qwe/dotfiles-arch/commit/d77274804e40efbfe87d2faf9e97f047b5f2f1f5))
+* **surfingkeys:** improve tab grouping and live theme refresh ([b283817](https://github.com/iop098321qwe/dotfiles-arch/commit/b283817fa9a70b962c26b8f19123ef129e6edd3d))
+* **surfingkeys:** match the Neovim overlay to Ace Vim ([f11c0f0](https://github.com/iop098321qwe/dotfiles-arch/commit/f11c0f0f17da688f24945f83534840400712a0e2))
+* **television:** add Sesh workspace discovery and Bash completion ([70bb121](https://github.com/iop098321qwe/dotfiles-arch/commit/70bb121014e66c33cc2b289493d31b681ca7030e))
+
+### Bug Fixes
+
+* **nvim:** avoid Octo prompts on Surfingkeys startup ([ecc48e9](https://github.com/iop098321qwe/dotfiles-arch/commit/ecc48e99e6fde4f01a48bf9a9f2f2ac121910673))
+* **nvim:** save Surfingkeys edits before closing with ZZ ([000f916](https://github.com/iop098321qwe/dotfiles-arch/commit/000f9165a9269a7de1476b575db682765635b5fe))
+* **opencode:** group pending permissions and dismiss resolved alerts ([e5ee5e6](https://github.com/iop098321qwe/dotfiles-arch/commit/e5ee5e6c9abebdc434d2fa76223b0d63b2112a06))
+* **surfingkeys:** default to Ace Vim and open Neovim with Ctrl+Alt+I ([b733a5d](https://github.com/iop098321qwe/dotfiles-arch/commit/b733a5d69fae13b1f01557ed3c90df04501dcfd4))
+
 ## [0.2.0](https://github.com/iop098321qwe/dotfiles-arch/compare/v0.1.10...v0.2.0) (2026-12-05)
 
 ### Features
