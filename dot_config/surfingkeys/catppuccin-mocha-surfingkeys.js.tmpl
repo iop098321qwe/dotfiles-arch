@@ -1,5 +1,8 @@
 // Settings
 
+const notificationDuration = 4000;
+const notify = (message) => api.Front.showBanner(message, notificationDuration);
+
 settings.scrollStepSize = 15;
 
 settings.modeAfterYank = "Normal";
@@ -17,12 +20,23 @@ api.addSearchAlias("b", "brave", "https://search.brave.com/search?q=");
 
 // Keybindings
 
+// Keep the filter and Surfingkeys' own help on the same annotations.
+const customActions = [];
+const mapAction = (key, annotation, handler) => {
+  const [, group, action] = annotation.match(/^#(\d+)(.*)$/);
+  customActions.push({ group: Number(group), key, action });
+  api.mapkey(key, annotation, handler);
+};
+
+api.map(";?", "?");
+api.unmap("?");
+mapAction("?", "#0Show usage", () => openHelp());
+
 // Map `jj` to Escape in insert mode for Surfingkeys
 api.imap("jj", "<Esc>");
 
 // Only send editable, non-password text fields to the native host.
 api.imapkey("<Ctrl-Alt-i>", "#15Open Neovim for current input", () => {
-  const notify = (message) => api.Front.showBanner(message, 4000);
   const field = document.activeElement;
   const editable = () => field?.isConnected && !field.readOnly &&
     !field.disabled && (field.localName === "textarea" ||
@@ -77,14 +91,14 @@ api.unmap("ZQ");
 api.unmap("ZZ");
 
 // Map `ZQ` to quit the browser with confirmation
-api.mapkey("ZQ", "#5Quit browser with confirmation", function () {
+mapAction("ZQ", "#5Quit browser with confirmation", function () {
   if (window.confirm("Quit the browser and close all windows?")) {
     api.RUNTIME("quit");
   }
 });
 
 // Map `ZZ` to save the last session and quit the browser with confirmation
-api.mapkey("ZZ", "#5Save LAST session and quit with confirmation", function () {
+mapAction("ZZ", "#5Save LAST session and quit with confirmation", function () {
   if (window.confirm("Save session LAST and quit the browser?")) {
     api.RUNTIME("createSession", {
       name: "LAST",
@@ -97,12 +111,18 @@ api.mapkey("ZZ", "#5Save LAST session and quit with confirmation", function () {
 api.cmap("<Alt-j>", "<Ctrl-n>");
 api.cmap("<Alt-k>", "<Ctrl-p>");
 
-api.mapkey("M>", "#3Move current tab to far right", function () {
-  api.RUNTIME("moveTab", { step: 99 });
+function moveTabToEdge(step) {
+  // The MV3 user script can start without a repeat count for moveTab.
+  api.RUNTIME.repeats = 1;
+  api.RUNTIME("moveTab", { step });
+}
+
+mapAction("M>", "#3Move current tab to far right", function () {
+  moveTabToEdge(99);
 });
 
-api.mapkey("M<", "#3Move current tab to far left", function () {
-  api.RUNTIME("moveTab", { step: -99 });
+mapAction("M<", "#3Move current tab to far left", function () {
+  moveTabToEdge(-99);
 });
 
 let openingAutotaskTicket = false;
@@ -138,7 +158,7 @@ const openAutotaskTicket = (position, categoryId, groupTitle) => {
           const finish = (message) => {
             openingAutotaskTicket = false;
             if (message) {
-              api.Front.showBanner(message, 3000);
+              notify(message);
             }
           };
           const poll = () => {
@@ -218,7 +238,7 @@ const openAutotaskTicket = (position, categoryId, groupTitle) => {
   );
 };
 
-api.mapkey(
+mapAction(
   ";ni",
   "#3Open new Autotask category 108 ticket tab at far right",
   function () {
@@ -226,7 +246,7 @@ api.mapkey(
   },
 );
 
-api.mapkey(
+mapAction(
   ";nr",
   "#3Open new Autotask category 109 ticket tab at far right",
   function () {
@@ -234,7 +254,7 @@ api.mapkey(
   },
 );
 
-api.mapkey(
+mapAction(
   ";nn",
   "#3Open new Autotask ticket in a far-left yellow TE group",
   function () {
@@ -242,15 +262,15 @@ api.mapkey(
   },
 );
 
-api.mapkey(";gn", "#3Create new tab group (prompt for title)", function () {
+mapAction(";gn", "#3Create new tab group (prompt for title)", function () {
   api.Front.openOmnibar({ type: "Commands", pref: "createTabGroup" });
 });
 
-api.mapkey(";gu", "#3Ungroup current tab", () => {
+mapAction(";gu", "#3Ungroup current tab", () => {
   api.RUNTIME("ungroupTab");
 });
 
-api.mapkey(";gc", "#3Toggle tab group collapse", () => {
+mapAction(";gc", "#3Toggle tab group collapse", () => {
   api.RUNTIME("getTabGroups", null, (res) => {
     const groups = (res && res.groups) || [];
     const active = groups.find((g) => g.active);
@@ -263,120 +283,55 @@ api.mapkey(";gc", "#3Toggle tab group collapse", () => {
   });
 });
 
-let groupTabWatcherToken = 0;
-
-const getGroupedTabEndStep = (tabs, currentTab) => {
-  const groupTabs = tabs.filter((tab) => tab.groupId === currentTab.groupId);
-  const lastIndex = Math.max(...groupTabs.map((tab) => tab.index));
-
-  return lastIndex - currentTab.index;
+// A modal cannot extend beyond the frame that owns it. Same-origin
+// Surfingkeys scripts share the top window's isolated world.
+const groupPickerTarget = () => {
+  const local = (atEnd) => openGroupPicker(atEnd);
+  if (window === window.top) {
+    window.__surfingkeysGroupPicker = local;
+    return local;
+  }
+  try {
+    const picker = window.top?.__surfingkeysGroupPicker;
+    if (typeof picker === "function") return picker;
+  } catch {
+    // Do not expose a tab action to page scripts via postMessage.
+  }
+  // Allow room for the header, search, at least one row and the footer.
+  if (window.innerHeight < 320 || window.innerWidth < 360) return null;
+  return local;
 };
 
-const watchGroupedTabPlacement = (tabId, initialGroupId) => {
-  const watcherToken = ++groupTabWatcherToken;
-  const deadline = Date.now() + 5000;
-  const pollInterval = 100;
-  const settlePollsRequired = 3;
-  let moveCooldownUntil = 0;
-  let settledPolls = 0;
-  let targetGroupId = null;
-
-  const scheduleNextPoll = () => {
-    if (Date.now() < deadline) {
-      window.setTimeout(poll, pollInterval);
-    }
-  };
-
-  const poll = () => {
-    if (watcherToken !== groupTabWatcherToken) {
-      return;
-    }
-
-    api.RUNTIME("getTabs", { queryInfo: { currentWindow: true } }, (tabRes) => {
-      if (watcherToken !== groupTabWatcherToken) {
-        return;
-      }
-
-      const tabs = (tabRes && tabRes.tabs) || [];
-      const currentTab = tabs.find((tab) => tab.id === tabId);
-      if (!currentTab) {
-        return;
-      }
-      if (currentTab.groupId !== initialGroupId) {
-        if (currentTab.groupId === -1) {
-          return;
-        }
-
-        // Chrome can report the new group before its own insertion settles.
-        if (targetGroupId !== currentTab.groupId) {
-          targetGroupId = currentTab.groupId;
-          moveCooldownUntil = 0;
-          settledPolls = 0;
-        }
-
-        const step = getGroupedTabEndStep(tabs, currentTab);
-        if (step > 0) {
-          if (Date.now() >= moveCooldownUntil) {
-            api.RUNTIME("moveTab", { step });
-            moveCooldownUntil = Date.now() + 150;
-          }
-          scheduleNextPoll();
-          return;
-        }
-
-        if (Date.now() < moveCooldownUntil) {
-          scheduleNextPoll();
-          return;
-        }
-
-        settledPolls += 1;
-        if (settledPolls >= settlePollsRequired) {
-          return;
-        }
-
-        scheduleNextPoll();
-        return;
-      }
-      scheduleNextPoll();
-    });
-  };
-
-  poll();
-};
-
-const builtinGroupPickerKeys = ";gP";
-// Copy the stock binding before replacing it with the placement watcher.
-api.map(builtinGroupPickerKeys, ";G");
-api.unmap(";G");
-api.mapkey(";G", "#3Group this tab", function () {
-  api.RUNTIME("getTabs", { queryInfo: { currentWindow: true } }, (tabRes) => {
-    const tabs = (tabRes && tabRes.tabs) || [];
-    const currentTab = tabs.find((tab) => tab.active);
-    if (!currentTab) {
-      api.Front.showBanner("No active tab in current window", 2000);
-      return;
-    }
-    watchGroupedTabPlacement(currentTab.id, currentTab.groupId);
-    api.Normal.feedkeys(builtinGroupPickerKeys);
+const showGroups = groupPickerTarget();
+if (showGroups) {
+  api.unmap(";G");
+  mapAction(";G", "#3Group this tab at the end of a group", () => {
+    showGroups(true);
   });
-});
+  mapAction(";gP", "#3Open tab group picker", () => {
+    showGroups(false);
+  });
+} else {
+  // Keep the built-in full-tab picker when an embedded view is too small.
+  api.map(";gP", ";G");
+}
 
-api.mapkey(";gj", "#3Create new tab group (title from clipboard)", function () {
+mapAction(";gj", "#3Create new tab group (title from clipboard)", function () {
   api.Clipboard.read(function (resp) {
     const title = (resp && resp.data ? resp.data : "").trim();
     if (!title) {
-      api.Front.showBanner("Clipboard empty", 2000);
+      notify("Clipboard empty");
       return;
     }
     api.RUNTIME("createTabGroup", { title, color: "grey" });
   });
 });
 
-api.mapkey(";gf", "#3Create new tab group (TFU, yellow)", function () {
+mapAction(";gf", "#3Create new tab group (TFU, yellow)", function () {
   api.RUNTIME("createTabGroup", { title: "TFU", color: "yellow" });
 });
 
-api.mapkey(";gg", "#3Create new tab group (TE, yellow)", function () {
+mapAction(";gg", "#3Create new tab group (TE, yellow)", function () {
   api.RUNTIME("createTabGroup", { title: "TE", color: "yellow" });
 });
 
@@ -389,10 +344,7 @@ const focusRandomMatchingTab = (description, urlPattern) => {
         urlPattern.test(tab.url || ""),
       );
       if (!tabs.length) {
-        api.Front.showBanner(
-          `No ${description} URL tab in current window`,
-          2000,
-        );
+        notify(`No ${description} URL tab in current window`);
         return;
       }
       const activeTab = tabs.find((tab) => tab.active);
@@ -407,7 +359,7 @@ const focusRandomMatchingTab = (description, urlPattern) => {
   );
 };
 
-api.mapkey(
+mapAction(
   ";gr",
   "#3Go to random video URL tab in current window",
   function () {
@@ -415,7 +367,7 @@ api.mapkey(
   },
 );
 
-api.mapkey(
+mapAction(
   ";gR",
   "#3Go to random profile URL tab in current window",
   function () {
@@ -453,7 +405,7 @@ const focusLeftmostMatchingTab = (description, matchesTabUrl) => {
       }, null);
 
       if (!matchingTab) {
-        api.Front.showBanner(`No ${description} tab in current window`, 2000);
+        notify(`No ${description} tab in current window`);
         return;
       }
 
@@ -462,19 +414,19 @@ const focusLeftmostMatchingTab = (description, matchesTabUrl) => {
   );
 };
 
-api.mapkey(";oi", "#3Focus leftmost deeptree.itglue.com tab", function () {
+mapAction(";oi", "#3Focus leftmost deeptree.itglue.com tab", function () {
   focusLeftmostMatchingTab("deeptree.itglue.com", function (tabUrl) {
     return tabUrl.hostname === "deeptree.itglue.com";
   });
 });
 
-api.mapkey(";os", "#3Focus leftmost zinfandel.rmm.datto.com tab", function () {
+mapAction(";os", "#3Focus leftmost zinfandel.rmm.datto.com tab", function () {
   focusLeftmostMatchingTab("zinfandel.rmm.datto.com", function (tabUrl) {
     return tabUrl.hostname === "zinfandel.rmm.datto.com";
   });
 });
 
-api.mapkey(";od", "#3Focus leftmost Dispatcher Workshop tab", function () {
+mapAction(";od", "#3Focus leftmost Dispatcher Workshop tab", function () {
   focusLeftmostMatchingTab("Dispatcher Workshop", function (tabUrl) {
     return (
       tabUrl.hostname === "ww15.autotask.net" &&
@@ -484,7 +436,7 @@ api.mapkey(";od", "#3Focus leftmost Dispatcher Workshop tab", function () {
   });
 });
 
-api.mapkey(
+mapAction(
   ";oa",
   "#3Focus leftmost Autotask Onyx landing page tab",
   function () {
@@ -497,7 +449,7 @@ api.mapkey(
   },
 );
 
-api.mapkey("g^", "#3Go to second tab", function () {
+mapAction("g^", "#3Go to second tab", function () {
   api.RUNTIME(
     "getTabs",
     { queryInfo: { currentWindow: true } },
@@ -505,7 +457,7 @@ api.mapkey("g^", "#3Go to second tab", function () {
       const tabs = (tabRes && tabRes.tabs) || [];
       const secondTab = tabs.find((tab) => tab.index === 1);
       if (!secondTab) {
-        api.Front.showBanner("No second tab in current window", 2000);
+        notify("No second tab in current window");
         return;
       }
       api.RUNTIME("focusTab", { tabId: secondTab.id });
@@ -518,15 +470,15 @@ const closeSideTabsThenCurrent = (sideCloseKeys) => {
   window.setTimeout(() => api.Normal.feedkeys("x"), 100);
 };
 
-api.mapkey("gX0", "#3Close tabs on left including current tab", function () {
+mapAction("gX0", "#3Close tabs on left including current tab", function () {
   closeSideTabsThenCurrent("gx0");
 });
 
-api.mapkey("gX$", "#3Close tabs on right including current tab", function () {
+mapAction("gX$", "#3Close tabs on right including current tab", function () {
   closeSideTabsThenCurrent("gx$");
 });
 
-api.mapkey(";T", "#3List tab groups in current window", function () {
+mapAction(";T", "#3List tab groups in current window", function () {
   api.RUNTIME(
     "getTabs",
     { queryInfo: { currentWindow: true } },
@@ -554,19 +506,39 @@ api.mapkey(";T", "#3List tab groups in current window", function () {
             const color = g.color ? ` • ${g.color}` : "";
             return {
               title: `${name}${color} (${groupTabs.length})`,
+              members: groupTabs,
               url: first.url,
               uid: `T${first.windowId}:${first.id}`,
             };
           });
         if (!items.length) {
-          api.Front.showBanner("No tab groups in current window", 2000);
+          notify("No tab groups in current window");
           return;
         }
-        api.Front.openOmnibar({ type: "UserURLs", extra: items });
+        browseList("Tab groups", null, null, { type: "UserURLs", extra: items });
       });
     },
   );
 });
+
+mapAction("W", "#3Move current tab to another window", () => {
+  browseList("Move tab to window", "getTabs", "tabs", { type: "Windows" });
+});
+
+for (const [keys, title, type, action, field] of [
+  ["T", "Tabs", "Tabs", "getTabs", "tabs"],
+  ["b", "Bookmarks", "Bookmarks", "getBookmarks", "bookmarks"],
+  ["oh", "History", "History", "getHistory", "history"],
+  ["om", "Vim marks", "VIMarks", "getSettings", "marks"],
+  ["ox", "Recently closed", "RecentlyClosed", "getRecentlyClosed", "urls"],
+  ["H", "Tab history", "TabURLs", "getTabURLs", "urls"],
+  ["t", "URLs", "URLs", "getAllURLs", "urls"],
+  ["go", "URLs in current tab", "URLs", "getAllURLs", "urls"],
+]) {
+  mapAction(keys, `#8Browse ${title}`, () => {
+    browseList(title, action, field, { type, tabbed: keys !== "go" });
+  });
+}
 
 // Theme
 /**
@@ -579,11 +551,8 @@ api.mapkey(";T", "#3List tab groups in current window", function () {
  */
 
 // The installer replaces this declaration in the installed copy only.
-const omarchyThemeOptions = Object.freeze({
-  paletteUrl: "file://" +
-    encodeURIComponent({{ .chezmoi.homeDir | toJson }}).replace(/%2F/g, "/") +
-    "/.config/surfingkeys/omarchy-palette.json",
-});
+{{ $path := joinPath .chezmoi.homeDir ".config/surfingkeys/omarchy-palette.json" -}}
+const omarchyThemeOptions = Object.freeze({"paletteUrl":{{ urlJoin (dict "scheme" "file" "path" $path) | toJson }}});
 
 const fallbackPalette = Object.freeze({
   rosewater: "#f5e0dc",
@@ -691,30 +660,1983 @@ const recolor = (css, palette) => {
     });
 };
 
+const monoFont = [
+  '"JetBrains Mono NL"', '"Maple Mono"', '"Cascadia Code"', '"Iosevka"',
+  "Consolas", "Menlo", "monospace",
+].join(", ");
+
+const panelTokens = (palette) => `
+    --sk-scheme: ${luminance(palette.base) > 0.35 ? "light" : "dark"};
+    --sk-bg-base: ${palette.base};
+    --sk-bg-elevated: ${palette.mantle};
+    --sk-bg-popover: ${palette.surface0};
+    --sk-bg-selected: ${mix(palette.mantle, palette.lavender, 0.16)};
+    --sk-surface-glass: ${palette.mantle}dc;
+    --sk-surface-card: ${palette.surface0}bd;
+    --sk-blur: blur(16px) saturate(130%);
+    --sk-border-strong: ${palette.sapphire};
+    --sk-border-focus: ${palette.lavender};
+    --sk-focus-ring: ${palette.lavender}55;
+    --sk-text-primary: ${palette.text};
+    --sk-text-muted: ${palette.subtext1};
+    --sk-text-accent: ${palette.yellow};
+    --sk-shadow-soft: 0 3px 8px rgb(0 0 0 / 24%);
+    --sk-shadow-strong: 0 18px 44px rgb(0 0 0 / 42%);
+    --sk-divider: ${palette.surface2};
+    --sk-key-face: ${mix(palette.base, palette.text, 0.11)};
+    --sk-key-edge: ${mix(palette.base, palette.text, 0.38)};
+    --sk-key-accent: ${mix(palette.text, palette.yellow, 0.65)};
+    --sk-radius-sm: 8px;
+    --sk-radius-md: 12px;
+    --sk-radius-lg: 14px;
+    --sk-panel-border: 2px solid var(--sk-border-strong);
+    --sk-subtle-border: 1px solid var(--sk-divider);
+    --sk-motion-fast: 120ms;
+    --sk-motion-ease: ease-out;
+    --sk-font-mono: ${monoFont};
+`;
+
+// One low-profile keycap for both the extension frame and picker shadow DOM.
+const keycapShape = (shadows = []) => `
+    border-bottom-width: 2px;
+    border-radius: 3px;
+    box-shadow: ${["inset 0 1px 0 rgb(255 255 255 / 8%)", ...shadows]
+      .join(", ")};`;
+
+const compactHintStyle = (shadows) => `
+    min-width: 0;
+    padding: 0 1px;
+    line-height: 1.2;
+    ${keycapShape(shadows)}`;
+
+const keycapBase = `
+    box-sizing: border-box;
+    display: inline-block;
+    border: 1px solid var(--sk-key-edge);
+    background: var(--sk-key-face);
+    color: var(--sk-text-primary);
+    font: 600 12px/17px var(--sk-font-mono);
+    text-align: center;
+    white-space: nowrap;
+    vertical-align: middle;
+`;
+
+const keycapStyle = `${keycapBase}
+    min-width: 23px;
+    padding: 1px 6px;
+    ${keycapShape()}`;
+
+const hintKeycapStyle = `${keycapBase}${compactHintStyle()}`;
+
+// Native and searchable help share the same layout and typography.
+const usageStyles = (mochaPalette) => `
+  #sk_usage,
+  #sk_popup {
+    overflow: hidden auto;
+    position: fixed;
+    width: 80%;
+    max-height: 80%;
+    top: 10%;
+    left: 10%;
+    text-align: left;
+    padding: 1rem;
+    border: var(--sk-panel-border, 2px solid ${mochaPalette.sapphire});
+    border-radius: var(--sk-radius-lg);
+    background: var(--sk-surface-glass);
+    color: ${mochaPalette.text};
+    box-shadow: var(--sk-shadow-strong);
+    scrollbar-width: thin;
+    scrollbar-color: ${mochaPalette.surface2} ${mochaPalette.surface0};
+  }
+
+  #sk_usage::-webkit-scrollbar,
+  #sk_popup::-webkit-scrollbar {
+    width: 10px;
+  }
+
+  #sk_usage::-webkit-scrollbar-track,
+  #sk_popup::-webkit-scrollbar-track {
+    background: ${mochaPalette.surface0};
+    border-radius: 10px;
+  }
+
+  #sk_usage::-webkit-scrollbar-thumb,
+  #sk_popup::-webkit-scrollbar-thumb {
+    background: ${mochaPalette.surface2};
+    border-radius: 10px;
+    border: 2px solid ${mochaPalette.surface0};
+  }
+
+  #sk_usage::-webkit-scrollbar-thumb:hover,
+  #sk_popup::-webkit-scrollbar-thumb:hover {
+    background: ${mochaPalette.overlay1};
+  }
+
+  #sk_popup img { width: 100%; }
+
+  #sk_usage > div {
+    display: inline-block;
+    vertical-align: top;
+    width: 100%;
+    margin-bottom: 10px;
+  }
+  @media (min-width: 1280px) {
+    #sk_usage > div { width: 50%; }
+  }
+  #sk_usage .feature_name {
+    text-align: center;
+    padding: 0 0 5px;
+    color: var(--sk-border-focus);
+    font: 700 17px/1.3 var(--sk-font-mono);
+    text-transform: uppercase;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  #sk_usage .feature_name > span {
+    border: 0;
+    font: inherit;
+  }
+  #sk_usage > div > div:not(.feature_name),
+  #sk_keystroke.expandRichHints > div {
+    display: grid;
+    grid-template-columns: minmax(5em, max-content) minmax(0, 1fr);
+    align-items: center;
+    gap: 8px;
+    padding: 1px 6px;
+    font-size: 13px;
+    line-height: 1.25;
+  }
+  #sk_usage kbd, #sk_keystroke.expandRichHints kbd {
+    min-width: 18px;
+    padding: 0 4px;
+    line-height: 14px;
+    vertical-align: top;
+  }
+  #sk_usage .kbd-span, #sk_keystroke.expandRichHints .kbd-span {
+    width: auto;
+    font-size: inherit;
+    text-align: right;
+  }
+  #sk_usage span.annotation, #sk_keystroke.expandRichHints span.annotation {
+    padding: 0;
+    font-size: inherit;
+    line-height: inherit;
+    overflow-wrap: anywhere;
+    color: var(--sk-text-primary);
+  }
+`;
+
+const groupPickerStyles = (palette) => `
+  /* Page selectors such as div:empty cannot see the shadow contents. */
+  :host {
+    display: block !important;
+    visibility: visible !important;
+    content-visibility: visible !important;
+  }
+  dialog {
+    ${panelTokens(palette)}
+    color-scheme: var(--sk-scheme);
+    --picker-top: clamp(12px, 12dvh, 120px);
+    box-sizing: border-box;
+    width: min(600px, calc(100% - 24px));
+    max-height: calc(100dvh - var(--picker-top) - 12px);
+    margin: var(--picker-top) auto auto;
+    padding: 0;
+    background: var(--sk-surface-glass);
+    backdrop-filter: var(--sk-blur);
+    color: var(--sk-text-primary);
+    border: var(--sk-panel-border);
+    border-radius: var(--sk-radius-lg);
+    box-shadow: var(--sk-shadow-strong);
+    font: 13px/1.5 var(--sk-font-mono);
+  }
+  dialog[open] { display: flex; flex-direction: column; }
+  dialog::backdrop {
+    background: rgb(0 0 0 / 16%);
+    backdrop-filter: blur(4px);
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  header, footer, .section { padding: 12px 18px; }
+  header, footer, .actions {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  header { border-bottom: var(--sk-subtle-border); }
+  footer { border-top: var(--sk-subtle-border); }
+  h2 {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 650;
+    color: var(--sk-border-focus);
+  }
+  p { margin: 3px 0 0; }
+  p, .meta, footer { color: var(--sk-text-muted); font-size: 12px; }
+  input, button {
+    min-height: 34px;
+    border: var(--sk-subtle-border);
+    border-radius: var(--sk-radius-sm);
+    background: var(--sk-surface-card);
+    color: var(--sk-text-primary);
+    font: inherit;
+    padding: 5px 10px;
+  }
+  input { display: block; width: 100%; caret-color: var(--sk-border-focus); }
+  input:read-only { cursor: pointer; caret-color: transparent; }
+  input::placeholder { color: var(--sk-text-muted); }
+  button { cursor: pointer; }
+  button:hover:enabled, .primary {
+    background: var(--sk-bg-selected);
+    border-color: var(--sk-border-strong);
+  }
+  button:disabled { cursor: default; opacity: 0.55; }
+  input:read-write:focus, button:focus-visible {
+    outline: none;
+    border-color: var(--sk-border-focus);
+    box-shadow: 0 0 0 2px var(--sk-focus-ring);
+  }
+  input:read-only:focus { outline: none; border-color: var(--sk-focus-ring); }
+  .list-header { margin-top: 10px; }
+  [role=listbox] {
+    padding: 2px 16px 12px;
+    min-height: 2.75em;
+    overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: var(--sk-divider) transparent;
+  }
+  [role=listbox]:empty { min-height: 0; padding-bottom: 0; }
+  [role=option] {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 10px;
+    padding: 8px;
+    border: 1px solid transparent;
+    border-radius: var(--sk-radius-sm);
+    cursor: pointer;
+  }
+  [role=option] + [role=option] { margin-top: 4px; }
+  [role=option]:hover { background: var(--sk-surface-card); }
+  [role=option][aria-selected=true] {
+    background: var(--sk-bg-selected);
+    border-color: var(--sk-border-focus);
+    box-shadow: 0 0 0 1px var(--sk-focus-ring), var(--sk-shadow-soft);
+  }
+  [aria-selected=true] .meta { color: inherit; }
+  .vim [role=option] {
+    grid-template-columns: auto auto minmax(0, 1fr) auto auto;
+  }
+  kbd:not(.hint) { ${keycapStyle} }
+  .hint {
+    ${hintKeycapStyle}
+    place-self: center;
+    color: var(--sk-key-accent);
+  }
+  [aria-selected=true] .hint { border-color: var(--sk-border-focus); }
+  kbd + kbd { margin-left: 3px; }
+  #dismiss { background: transparent; border: none; padding: 4px; }
+  #dismiss:hover kbd { border-color: var(--sk-border-focus); }
+  dialog:has(#search:read-write) .hint { visibility: hidden; }
+  .toggle {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    cursor: pointer;
+    color: var(--sk-text-muted);
+  }
+  .toggle input {
+    width: 15px;
+    height: 15px;
+    min-height: 0;
+    margin: 0;
+    cursor: pointer;
+    accent-color: var(--sk-border-focus);
+  }
+  .toggle:hover { color: var(--sk-text-primary); }
+  .dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    box-shadow: 0 0 0 1px var(--sk-divider);
+  }
+  .name {
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  footer > span { line-height: 28px; }
+  @media (max-width: 520px) {
+    header > div { flex: 1; }
+    [role=option] { grid-template-columns: auto minmax(0, 1fr); row-gap: 2px; }
+    .meta { grid-column: 2; }
+    .vim [role=option] {
+      grid-template-columns: auto auto minmax(0, 1fr) auto;
+    }
+    .vim .meta { grid-column: 3; }
+    .toggle { grid-column: 4; grid-row: 1 / 3; }
+    footer .actions { width: 100%; }
+  }
+  @media (prefers-reduced-transparency: reduce) {
+    dialog { background: var(--sk-bg-elevated); backdrop-filter: none; }
+    dialog::backdrop { backdrop-filter: none; }
+  }
+  ${usageStyles(palette)}
+  dialog.help {
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    border: none;
+    background: transparent;
+    backdrop-filter: none;
+    box-shadow: none;
+    font: 13px/1.45 var(--sk-font-mono);
+  }
+  dialog.help::backdrop { background: transparent; }
+  #sk_usage {
+    height: 80%;
+    padding: 16px;
+    outline: none;
+    overscroll-behavior: contain;
+    backdrop-filter: var(--sk-blur);
+  }
+  #sk_usage p { float: right; width: 100%; text-align: right; }
+  #sk_usage a { color: #0095dd; }
+  .help footer {
+    position: fixed;
+    top: calc(90% + min(1dvh, 8px));
+    left: 10%;
+    width: 80%;
+    height: min(40px, 8dvh);
+    padding: 0 10px;
+    flex-wrap: nowrap;
+    background: var(--sk-surface-glass);
+    border: var(--sk-panel-border);
+    border-radius: var(--sk-radius-sm);
+    box-shadow: var(--sk-shadow-soft);
+    backdrop-filter: var(--sk-blur);
+    white-space: nowrap;
+  }
+  .help input, .help #mode {
+    background: transparent;
+    border: none;
+    min-height: 0;
+    padding: 0;
+    font: inherit;
+    color: var(--sk-text-primary);
+  }
+  .help input { flex: 1; min-width: 0; }
+  .help input:focus { box-shadow: none; }
+  .help #mode { color: var(--sk-border-focus); }
+  @media (prefers-reduced-transparency: reduce) {
+    dialog.help {
+      --sk-surface-glass: var(--sk-bg-elevated);
+      --sk-blur: none;
+    }
+  }
+  #notice { padding: 0 18px 12px; }
+  #notice:empty { display: none; }
+  #create-panel { overflow: auto; }
+  #create-panel label { display: block; margin-bottom: 6px; }
+  #create-panel .actions { justify-content: flex-end; margin-top: 12px; }
+  dialog.browser {
+    --picker-top: 6dvh;
+    width: min(clamp(48rem, 60vw, 72rem), calc(100% - 24px));
+    max-height: 80dvh;
+  }
+  .browser [role=option] {
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: 2px;
+  }
+  .browser .meta {
+    grid-column: 1;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .browser header { margin-bottom: 10px; }
+  .browser header input { flex: 1; min-width: 10rem; }
+  .browser.tabs [role=option] {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .tabs .hint { grid-row: 1 / 3; }
+  .tabs .name img {
+    width: 16px;
+    height: 16px;
+    margin-right: 8px;
+    vertical-align: middle;
+  }
+  .tabs .meta { grid-column: 2; }
+  .tabs:has(input:focus) .hint,
+  .tabs:has(input:focus) #navigation,
+  .tabs:not(:has(input:focus)) #editing { display: none; }
+  .tabs:has(input:focus) .meta { grid-column: 1; }
+  .browser [role=listbox]:focus { outline: none; }
+  .browser [role=option]:not([aria-selected=true]):not(:hover) {
+    background: var(--sk-surface-card);
+    border: var(--sk-subtle-border);
+  }
+  .browser h2 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #selected-count:empty { display: none; }
+  #selected-count {
+    padding: 3px 8px;
+    border: 1px solid var(--sk-focus-ring);
+    border-radius: 5px;
+    background: var(--sk-bg-selected);
+    color: var(--sk-text-primary);
+    font-size: 12px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .bookmark-check {
+    display: inline-grid;
+    place-items: center;
+    vertical-align: middle;
+    width: 16px;
+    height: 16px;
+    margin-right: 9px;
+    background: var(--sk-bg-elevated);
+    border: 1px solid ${mix(palette.base, palette.text, 0.54)};
+    border-radius: 3px;
+  }
+  [role=option]:hover .bookmark-check,
+  [aria-selected=true] .bookmark-check {
+    border-color: var(--sk-border-focus);
+  }
+  [aria-checked=true] .bookmark-check {
+    background: var(--sk-border-focus);
+    border-color: var(--sk-border-focus);
+  }
+  [aria-checked=true] .bookmark-check::after {
+    content: "";
+    width: 4px;
+    height: 8px;
+    border: solid ${luminance(palette.lavender) > 0.18 ? "#000" : "#fff"};
+    border-width: 0 2px 2px 0;
+    transform: translateY(-1px) rotate(45deg);
+  }
+  /* Keep the navigation outline visible on checked rows. */
+  #entries [aria-checked=true] { position: relative; }
+  #entries [aria-checked=true]::before {
+    content: "";
+    position: absolute;
+    inset: 8px auto 8px 0;
+    width: 3px;
+    border-radius: 0 2px 2px 0;
+    background: var(--sk-border-focus);
+  }
+  #entries [aria-checked=true]:not([aria-selected=true]) {
+    background: ${mix(palette.mantle, palette.lavender, 0.10)};
+  }
+  #entries [aria-checked=true]:not([aria-selected=true]):hover {
+    background: var(--sk-bg-selected);
+  }
+  .browser.confirming > :not(#confirmation) { display: none; }
+  #confirmation { overflow: auto; }
+  #confirmation ul {
+    padding-left: 20px;
+    max-height: 40dvh;
+    overflow: auto;
+    overflow-wrap: anywhere;
+  }
+  #confirmation .actions { justify-content: flex-end; margin-top: 12px; }
+  #confirm-delete { color: ${palette.red}; }
+`;
+
+const groupColorSwatches = new Map([
+  ["grey", "#80868b"], ["blue", "#4285f4"], ["red", "#ea4335"],
+  ["yellow", "#fbbc04"], ["green", "#34a853"], ["pink", "#ff76b6"],
+  ["purple", "#a142f4"], ["cyan", "#24c1e0"], ["orange", "#fa903e"],
+]);
+
+let pickerPalette = fallbackPalette;
+let pickerSheet;
+let stopGroupPicker;
+let groupPlacementRun = 0;
+
+const groupRequest = (action, args) => new Promise((resolve, reject) => {
+  const timeout = window.setTimeout(() => reject(new Error("Timed out")), 3000);
+  try {
+    api.RUNTIME(action, args, (response) => {
+      window.clearTimeout(timeout);
+      if (!response || response.error) {
+        reject(new Error("Tab group unavailable"));
+      } else {
+        resolve(response);
+      }
+    });
+  } catch (error) {
+    window.clearTimeout(timeout);
+    reject(error);
+  }
+});
+
+const moveTabToGroupEnd = async (tab, groupId, run) => {
+  // The grouping reply can precede Chromium's final tab order. Wait for
+  // consecutive settled reads, and only move within the acknowledged group.
+  let settled = 0;
+  for (let attempt = 0; attempt < 24 && run === groupPlacementRun; attempt++) {
+    await new Promise((resolve) => window.setTimeout(resolve, 150));
+    if (run !== groupPlacementRun) return;
+    const { tabs } = await groupRequest("getTabs", {
+      queryInfo: { windowId: tab.windowId },
+    });
+    const current = tabs.find(({ id }) => id === tab.id);
+    if (run !== groupPlacementRun || current?.groupId !== groupId) return;
+    const last = Math.max(...tabs.filter((item) => item.groupId === groupId)
+      .map(({ index }) => index));
+    const step = last - current.index;
+    if (step > 0) {
+      api.RUNTIME.repeats = 1;
+      api.RUNTIME("moveTab", { step });
+      settled = 0;
+    } else if (++settled === 3) {
+      return;
+    }
+  }
+  if (run === groupPlacementRun) throw new Error("Tab position did not settle");
+};
+
+const pickerKey = (event, navigating, allowSlash = navigating) => {
+  if (event.isComposing || event.ctrlKey || event.metaKey || event.altKey) {
+    return null;
+  }
+  if (navigating && event.key === "j") return "ArrowDown";
+  if (navigating && event.key === "k") return "ArrowUp";
+  if (!allowSlash && event.key === "/") return null;
+  return event.key;
+};
+
+// Fixed-width labels avoid ambiguous prefixes when the list grows.
+const pickerHints = (count) => {
+  const keys = "asdfgqwertyuiopzxcvbm"; // Reserve n for New group.
+  let labels = [...keys];
+  while (labels.length < count) {
+    labels = labels.flatMap((prefix) => [...keys].map((key) => prefix + key));
+  }
+  return labels.slice(0, count);
+};
+
+const createPicker = () => {
+  stopGroupPicker?.();
+  const host = document.createElement("div");
+  // Surfingkeys sees the host as the keyboard target. Mark it editable
+  // so Normal mode leaves search and navigation keystrokes alone.
+  host.contentEditable = "true";
+  host.tabIndex = -1;
+  const root = host.attachShadow({ mode: "closed" });
+  const sheet = new CSSStyleSheet();
+  sheet.replaceSync(groupPickerStyles(pickerPalette));
+  root.adoptedStyleSheets = [sheet];
+  pickerSheet = sheet;
+
+  const dialog = document.createElement("dialog");
+  dialog.contentEditable = "false";
+  const listeners = new AbortController();
+  const close = () => {
+    if (listeners.signal.aborted) return;
+    listeners.abort();
+    api.imap("jj", "<Esc>");
+    if (dialog.open) dialog.close();
+    if (host.isConnected && document.activeElement === document.body) {
+      // Leave Insert mode before the next key sequence.
+      host.contentEditable = "false";
+      host.focus({ preventScroll: true });
+    }
+    host.remove();
+    pickerSheet = undefined;
+    stopGroupPicker = undefined;
+  };
+  stopGroupPicker = close;
+  dialog.addEventListener("close", close);
+  window.addEventListener("pagehide", close, { signal: listeners.signal });
+  const show = (input) => {
+    root.append(dialog);
+    // Keep the modal out of page-managed and sometimes hidden body content.
+    document.documentElement.append(host);
+    // Prevent the insert-mode jj shortcut from swallowing navigation.
+    api.iunmap("jj");
+    api.Normal.passThrough(1);
+    dialog.showModal();
+    input.focus();
+  };
+  return { host, root, dialog, listeners, close, show };
+};
+
+const helpMatches = (text, query, exact) => {
+  if (exact) return text.includes(query);
+  let start = 0;
+  for (const character of query) {
+    const index = text.indexOf(character, start);
+    if (index < 0) return false;
+    start = index + character.length;
+  }
+  return true;
+};
+
+// Surfingkeys 1.19.4 does not expose getUsage to settings scripts.
+// Keep native feature and row order. A key alone takes its description
+// from mapAction. Native help remains available on ;?.
+const helpGroups = () => {
+  const catalog = `Help
+<Alt-s> Toggle SurfingKeys on current site
+<Alt-i> Enter PassThrough mode to temporarily suppress SurfingKeys
+p Enter ephemeral PassThrough mode to temporarily suppress SurfingKeys
+;ql Show last action
+?
+. Repeat last action
+
+Mouse Click
+cf Open multiple links in a new tab
+gi Go to the first edit box
+gf Open a link in non-active new tab
+[[ Click on the previous link on current page
+]] Click on the next link on current page
+;m mouse out last element
+;fs Display hints to focus scrollable elements
+;di Download image
+i Go to edit box
+I Go to edit box with Ace Vim
+L Enter regional Hints mode
+O Open detected links from text
+f Open a link, press SHIFT to flip overlapped hints, hold SPACE to hide hints
+af Open a link in active new tab
+C Open a link in non-active new tab
+<Ctrl-h> Mouse over elements.
+<Ctrl-j> Mouse out elements.
+<Ctrl-i> Go to edit box with Ace Vim
+q Click on an Image or a button
+sf Open a link in a split view beside this tab
+
+Scroll Page / Element
+0 Scroll all the way to the left
+cS Reset scroll target
+cs Change scroll target
+e Scroll half page up
+U Scroll full page up
+d Scroll half page down
+P Scroll full page down
+gg Scroll to the top of the page
+G Scroll to the bottom of the page
+j Scroll down
+k Scroll up
+h Scroll left
+l Scroll right
+$ Scroll all the way to the right
+% Scroll to percentage of current page
+;w Focus top window
+w Switch frames
+u Scroll half page up
+
+Tabs
+yt Duplicate current tab
+yT Duplicate current tab in background
+g0 Go to the first tab
+g$ Go to the last tab
+gx0 Close all tabs on left
+gxt Close tab on left
+gxT Close tab on right
+gx$ Close all tabs on right
+gxx Close all tabs except current one
+gxp Close playing tab
+g^
+gX0
+gX$
+E Go one tab left
+R Go one tab right
+;x Close tabs by URL
+;gt Gather filtered tabs into current window
+;gw Gather all tabs into current window
+;gn
+;gu
+;gc
+;gP
+;gj
+;gf
+;gg
+;gr
+;gR
+;ni
+;nr
+;nn
+;G
+;oi
+;os
+;od
+;oa
+;T
+zr zoom reset
+zi zoom in
+zo zoom out
+<Alt-p> pin/unpin current tab
+<Alt-m> mute/unmute current tab
+on Open newtab
+x Close current tab
+X Restore closed tab
+<< Move current tab to left
+>> Move current tab to right
+M>
+M<
+W
+
+Page Navigation
+gu Go up one path in the URL
+gT Go to first activated tab
+gt Go to last activated tab
+gp Go to the playing tab
+g? Reload current page without query string(all parts after question mark)
+g# Reload current page without hash fragment
+gU Go to root of current URL hierarchy
+;u Edit current URL with Ace Vim and open in new tab
+;U Edit current URL with Ace Vim and reload
+B Go one tab history back
+F Go one tab history forward
+<Ctrl-6> Go to last used tab
+S Go back in history
+D Go forward in history
+r Reload the page
+
+Sessions
+ZR Restore last session
+ZQ
+ZZ
+
+Search selected with
+sg Search selected with google
+sd Search selected with duckduckgo
+se Search selected with wikipedia
+sw Search selected with bing
+ss Search selected with stackoverflow
+sh Search selected with github
+sy Search selected with youtube
+sb Search selected with brave
+
+Clipboard
+yG Capture current full page
+yS Capture scrolling element
+yv Yank text of an element
+ymv Yank text of multiple elements
+yma Copy multiple link URLs to the clipboard
+ymc Copy multiple columns of a table
+yg Capture current page
+ya Copy a link URL to the clipboard
+yc Copy a column of a table
+yq Copy pre text
+yi Yank text of an input
+ys Copy current page's source
+yj Copy current settings
+yy Copy current page's URL
+yY Copy all tabs's url
+yh Copy current page's host
+yl Copy current page's title
+yQ Copy all query history of OmniQuery.
+yf Copy form data in JSON on current page
+yp Copy form data for POST on current page
+yd Copy current downloading URL
+cq Query word with Hints
+cc Open selected link or link from clipboard
+;pp Paste html on current page
+;pj Restore settings data from clipboard
+;pf Fill form with data from yf
+;cq Clear all URLs in queue to be opened
+
+Omnibar
+go
+;lt Translate selected text with LLM
+;t Translate selected text with LLM
+Q Open omnibar for word translation
+ab Bookmark current page to selected folder
+oi Open incognito window
+og Open Omnibar for google Search
+od Open Omnibar for duckduckgo Search
+oe Open Omnibar for wikipedia Search
+ow Open Omnibar for bing Search
+os Open Omnibar for stackoverflow Search
+oy Open Omnibar for youtube Search
+ob Open Omnibar for brave Search
+oh
+om
+ox
+: Open commands
+A Open llm chat
+T
+b
+H
+t
+t Translate selected text with LLM
+A Open llm chat
+<Ctrl-d> Delete focused item from bookmark or history
+<Ctrl-i> Edit selected URL with Ace Vim, then open
+<Ctrl-j> Toggle Omnibar's position
+<Ctrl-.> Show results of next page
+<Ctrl-,> Show results of previous page
+<Ctrl-c> Copy selected item url or all listed item urls
+<Ctrl-D> Delete all listed items from bookmark or history
+<Ctrl-r> Re-sort history by visitCount or lastVisitTime
+<Esc> Close Omnibar
+<Ctrl-m> Create vim-like mark for selected item
+<Tab> Forward cycle through the candidates.
+<Shift-Tab> Backward cycle through the candidates.
+<Ctrl-n> Forward cycle through the input history.
+<Ctrl-p> Backward cycle through the input history.
+<Ctrl-'> Toggle quotes in an input element
+<ArrowDown> Forward cycle through the input history.
+<ArrowUp> Backward cycle through the input history.
+<Alt-j> Forward cycle through the input history.
+<Alt-k> Backward cycle through the input history.
+
+Visual Mode
+/ Find in current page
+zv Enter visual mode, and select whole element
+V Restore visual mode
+* Find selected text in current page
+v Toggle visual mode
+n Next found text
+N Previous found text
+0 backward lineboundary
+l forward character
+h backward character
+j forward line
+k backward line
+w forward word
+e forward word
+b backward word
+) forward sentence
+( backward sentence
+} forward paragraphboundary
+{ backward paragraphboundary
+$ forward lineboundary
+G forward documentboundary
+gg backward documentboundary
+gr Read selected text
+o Go to Other end of highlighted text
+* Search word under the cursor
+<Enter> Click on node under cursor.
+<Shift-Enter> Click on node under cursor.
+zt make cursor at top of window.
+zz make cursor at center of window.
+zb make cursor at bottom of window.
+f Forward to next char.
+F Backward to next char.
+; Repeat latest f, F
+, Repeat latest f, F in opposite direction
+p Expand selection to parent element
+V Select a word(w) or line(l) or sentence(s) or paragraph(p)
+<Ctrl-u> Backward 20 lines
+<Ctrl-d> Forward 20 lines
+q Translate word under cursor
+
+vim-like marks
+m Add current URL to vim-like marks
+' Jump to vim-like mark
+<Ctrl-'> Jump to vim-like mark in new tab.
+
+Settings
+;v Open Neovim in a new tab
+;pm Preview markdown
+;e Edit Settings
+
+Chrome URLs
+ga Open Chrome About
+gb Open Chrome Bookmarks
+gc Open Chrome Cache
+gd Open Chrome Downloads
+gh Open Chrome History
+gk Open Chrome Cookies
+ge Open Chrome Extensions
+gn Open Chrome net-internals
+gs View page source
+;i Open Chrome Inspect
+;j Close Downloads Shelf
+
+Proxy
+cp Toggle proxy for current site
+;pa set proxy mode \`always\`
+;pb set proxy mode \`byhost\`
+;pd set proxy mode \`direct\`
+;ps set proxy mode \`system\`
+;pc set proxy mode \`clear\`
+;cp Copy proxy info
+;ap Apply proxy info from clipboard
+
+Misc
+gr Read selected text or text from clipboard
+;s Toggle PDF viewer from SurfingKeys
+;ph Put histories from clipboard
+;dh Delete history older than 30 days
+;db Remove bookmark for current page
+;yh Yank histories
+
+Insert Mode
+<Ctrl-e> Move the cursor to the end of the line
+<Ctrl-a> Move the cursor to the beginning of the line
+<Ctrl-u> Delete all entered characters before the cursor
+<Alt-b> Move the cursor Backward 1 word
+<Alt-f> Move the cursor Forward 1 word
+<Alt-w> Delete a word backwards
+<Alt-d> Delete a word forwards
+<Esc> Exit insert mode
+<Ctrl-g> Correct grammar of the input with LLM
+<Ctrl-'> Toggle quotes in an input element
+<Ctrl-i> Open Ace Vim for current input
+<Ctrl-Alt-i> Open Neovim for current input
+jj Exit insert mode`;
+  return catalog.split("\n\n").map((block, index) => {
+    const custom = new Map(customActions.filter((e) => e.group === index)
+      .map((e) => [e.key, e]));
+    const [title, ...lines] = block.split("\n");
+    const entries = lines.map((line) => {
+      const space = line.indexOf(" ");
+      if (space < 0) {
+        const entry = custom.get(line);
+        custom.delete(line);
+        return entry;
+      }
+      return { key: line.slice(0, space), action: line.slice(space + 1) };
+    });
+    return { title, entries: [...entries.filter(Boolean), ...custom.values()] };
+  });
+};
+
+const openHelp = () => {
+  const { host, root, dialog, listeners, close, show } = createPicker();
+  dialog.className = "help";
+  dialog.setAttribute("aria-label", "Surfingkeys help");
+  dialog.innerHTML = `
+    <main id="sk_usage" tabindex="-1"></main>
+    <footer hidden>
+      <span aria-hidden="true">/</span>
+      <input type="search" placeholder="Filter shortcuts or actions"
+        aria-label="Filter shortcuts or actions" autocomplete="off">
+      <output></output>
+      <button id="mode" aria-keyshortcuts="Control+f"></button>
+    </footer>
+  `;
+  const main = dialog.querySelector("main");
+  const bar = dialog.querySelector("footer");
+  const input = dialog.querySelector("input");
+  const mode = dialog.querySelector("#mode");
+  const count = dialog.querySelector("output");
+  const sections = [];
+  const rows = [];
+  for (const group of helpGroups()) {
+    const section = document.createElement("div");
+    const title = document.createElement("div");
+    title.className = "feature_name";
+    title.textContent = group.title;
+    section.append(title);
+    for (const { key, action } of group.entries) {
+      const row = document.createElement("div");
+      const kbd = document.createElement("kbd");
+      kbd.textContent = key;
+      const keys = document.createElement("span");
+      keys.className = "kbd-span";
+      keys.append(kbd);
+      const label = document.createElement("span");
+      label.className = "annotation";
+      label.textContent = action;
+      row.append(keys, label);
+      section.append(row);
+      rows.push({
+        section, row, key: key.toLowerCase(), action: action.toLowerCase(),
+      });
+    }
+    sections.push(section);
+    main.append(section);
+  }
+  const more = document.createElement("p");
+  more.innerHTML = `<a href="https://github.com/brookhong/surfingkeys"
+    target="_blank" rel="noopener noreferrer">More help</a>`;
+  main.append(more);
+  let exact = false;
+  let scroll = 0;
+  const render = () => {
+    const query = input.value.toLowerCase();
+    let matches = 0;
+    more.hidden = Boolean(query);
+    for (const section of sections) section.hidden = true;
+    for (const { section, row, key, action } of rows) {
+      row.hidden = !helpMatches(key, query, exact)
+        && !helpMatches(action, query, exact);
+      if (!row.hidden) {
+        section.hidden = false;
+        matches++;
+      }
+    }
+    count.textContent = `${matches}/${rows.length}`;
+    mode.textContent = `${exact ? "EXACT" : "FUZZY"} · Ctrl+F`;
+    main.scrollTop = 0;
+  };
+  const toggle = () => {
+    exact = !exact;
+    render();
+    input.focus();
+  };
+  input.addEventListener("input", render);
+  mode.addEventListener("click", toggle);
+  dialog.addEventListener("click", (event) => {
+    if (event.target === dialog) close();
+  });
+  dialog.addEventListener("cancel", (event) => event.preventDefault());
+  window.addEventListener("keydown", (event) => {
+    if (event.target !== host || !event.isTrusted) return;
+    event.stopImmediatePropagation();
+    if (event.isComposing) return;
+    const navigating = bar.hidden || root.activeElement !== input;
+    const key = pickerKey(event, navigating);
+    if (!bar.hidden && event.ctrlKey && event.key === "f" &&
+        !event.altKey && !event.metaKey) {
+      event.preventDefault();
+      if (!event.repeat) toggle();
+    } else if (key === "Escape") {
+      event.preventDefault();
+      if (bar.hidden) return close();
+      input.value = "";
+      bar.hidden = true;
+      render();
+      main.scrollTop = scroll;
+      api.Normal.passThrough(1);
+      main.focus();
+    } else if (key === "/") {
+      event.preventDefault();
+      if (bar.hidden) scroll = main.scrollTop;
+      bar.hidden = false;
+      input.focus();
+    } else if (key === "ArrowDown" || key === "ArrowUp") {
+      event.preventDefault();
+      main.scrollBy(0, key === "ArrowDown" ? 48 : -48);
+    } else if (bar.hidden && key === "?") {
+      event.preventDefault();
+      close();
+    }
+  }, { capture: true, signal: listeners.signal });
+  render();
+  show(main);
+};
+
+const openGroupPicker = async (placeAtEnd) => {
+  const { host, root, dialog, listeners, close, show } = createPicker();
+  dialog.setAttribute("aria-labelledby", "group-picker-title");
+  dialog.setAttribute("aria-describedby", "group-picker-description");
+  // All dynamic text, including browser group titles, uses textContent.
+  dialog.innerHTML = `
+    <header>
+      <div>
+        <h2 id="group-picker-title">Tab groups</h2>
+        <p id="group-picker-description"></p>
+      </div>
+      <button type="button" id="dismiss" aria-label="Close tab groups">
+        <kbd aria-hidden="true">Esc</kbd>
+      </button>
+    </header>
+    <div class="section" id="search-panel">
+      <input id="search" type="search" placeholder="Search groups…"
+        aria-label="Search groups" role="combobox" aria-controls="groups"
+        aria-expanded="true" aria-autocomplete="list" autocomplete="off"
+        autofocus>
+      <p class="list-header" role="status" id="results">Loading groups…</p>
+    </div>
+    <div role="listbox" id="groups" aria-label="Tab groups"></div>
+    <div class="section" id="color-panel" hidden>
+      <input id="color-search" type="search" role="combobox" readonly
+        aria-label="Group color" aria-controls="colors" aria-expanded="true"
+        placeholder="Press / to filter colors" autocomplete="off">
+      <p>↑/↓ or j/k to move · Enter to create group · Esc to go back</p>
+    </div>
+    <div role="listbox" id="colors" aria-label="Group colors" hidden></div>
+    <form class="section" id="create-panel" hidden>
+      <label for="group-name">Group name (optional)</label>
+      <input id="group-name" placeholder="Name your group" autocomplete="off">
+      <div class="actions">
+        <button type="button" id="back">Back</button>
+          <button type="submit" class="primary">Choose color</button>
+      </div>
+    </form>
+    <p id="notice" role="status"></p>
+    <footer>
+      <span>
+        <span id="navigation-keys"><kbd>↑</kbd><kbd>↓</kbd></span>
+        Navigate · <kbd>Enter</kbd>
+        <span id="selection-action">Select</span>
+      </span>
+      <div class="actions">
+        <button type="button" id="collapse" disabled>Collapse group</button>
+        <button type="button" id="create" class="primary" disabled>
+          <kbd>n</kbd> New group
+        </button>
+      </div>
+    </footer>
+  `;
+  const find = (selector) => dialog.querySelector(selector);
+  const search = find("#search");
+  const results = find("#results");
+  const list = find("#groups");
+  const colorPanel = find("#color-panel");
+  const colorSearch = find("#color-search");
+  const colors = find("#colors");
+  const createPanel = find("#create-panel");
+  const titleInput = find("#group-name");
+  const create = find("#create");
+  const collapse = find("#collapse");
+  const notice = find("#notice");
+  const selectionAction = find("#selection-action");
+  const navigationKeys = dialog.querySelectorAll("#navigation-keys kbd");
+  let groups = [];
+  let visible = [];
+  let tab;
+  let selected = -1;
+  let busy = false;
+  let hints = [];
+  let prefix = "";
+  let explicitSearch = false;
+  list.classList.toggle("vim", placeAtEnd);
+  collapse.hidden = placeAtEnd;
+  if (placeAtEnd) {
+    const shortcut = document.createElement("kbd");
+    shortcut.textContent = "Space";
+    selectionAction.after(" · ", shortcut, " Toggle");
+  }
+
+  find("#group-picker-description").textContent = placeAtEnd
+    ? "Move this tab to the end of a group in this window."
+    : "Organize this tab into a group in this window.";
+
+  const select = (index, scroll = false) => {
+    list.children[selected]?.setAttribute("aria-selected", "false");
+    selected = index;
+    const row = list.children[index];
+    if (row) {
+      row.setAttribute("aria-selected", "true");
+      search.setAttribute("aria-activedescendant", row.id);
+      if (scroll) row.scrollIntoView({ block: "nearest" });
+    } else {
+      search.removeAttribute("aria-activedescendant");
+    }
+    collapse.disabled = !row;
+    collapse.textContent = visible[index]?.collapsed
+      ? "Expand group" : "Collapse group";
+    selectionAction.textContent = row && visible[index].id === tab.groupId
+      ? "Ungroup" : "Select";
+  };
+
+  const applyGroup = async (args) => {
+    if (busy) return;
+    if (tab.pinned) {
+      notice.textContent = "Unpin this tab before adding it to a group.";
+      return;
+    }
+    busy = true;
+    const run = ++groupPlacementRun;
+    notice.textContent = "Updating tab group…";
+    try {
+      const { groupId } = await groupRequest("createTabGroup", {
+        ...args, tabIds: [tab.id],
+      });
+      if (!Number.isInteger(groupId)) throw new Error("Missing group ID");
+      if (dialog.open) close();
+      if (placeAtEnd) await moveTabToGroupEnd(tab, groupId, run);
+    } catch {
+      if (run !== groupPlacementRun) return;
+      if (dialog.open) {
+        notice.textContent = "Could not update the group. Try again.";
+      } else if (placeAtEnd) {
+        notify("Could not verify the tab’s position");
+      }
+    } finally {
+      busy = false;
+    }
+  };
+
+  const activate = (group) => {
+    if (!group || busy) return;
+    if (group.id === tab.groupId) {
+      ++groupPlacementRun;
+      api.RUNTIME("ungroupTab");
+      close();
+    } else {
+      applyGroup({ groupId: group.id });
+    }
+  };
+
+  const toggleGroup = async (index) => {
+    const group = visible[index];
+    if (!group || busy) return;
+    select(index);
+    const box = list.children[index].querySelector("input");
+    const collapsed = !group.collapsed;
+    busy = true;
+    notice.textContent = "";
+    try {
+      api.RUNTIME("collapseGroup", { groupId: group.id, collapsed });
+      // collapseGroup has no callback. Read the actual browser state back.
+      for (let attempt = 0; attempt < 5 && dialog.open; attempt++) {
+        await new Promise((resolve) => window.setTimeout(resolve, 100));
+        const { groups } = await groupRequest("getTabGroups", {});
+        const updated = groups.find(({ id }) => id === group.id);
+        if (updated?.collapsed === collapsed) {
+          group.collapsed = collapsed;
+          return;
+        }
+      }
+      notice.textContent = "The browser could not change this group.";
+    } catch {
+      notice.textContent = "Could not verify the group state.";
+    } finally {
+      busy = false;
+      if (box.isConnected) box.checked = group.collapsed;
+      else if (dialog.open) render();
+    }
+  };
+
+  const render = () => {
+    const query = search.value.trim().toLowerCase();
+    visible = groups.filter(({ title }) => title.toLowerCase().includes(query));
+    list.replaceChildren();
+    hints = placeAtEnd ? pickerHints(visible.length) : [];
+    prefix = "";
+    for (const [index, group] of visible.entries()) {
+      const row = document.createElement("div");
+      row.id = `group-${index}`;
+      row.setAttribute("role", "option");
+      row.setAttribute("aria-selected", "false");
+      const dot = document.createElement("span");
+      dot.className = "dot";
+      dot.style.backgroundColor = groupColorSwatches.get(group.color)
+        ?? "var(--sk-divider)";
+      const name = document.createElement("span");
+      name.className = "name";
+      name.textContent = group.title;
+      name.title = group.title;
+      const meta = document.createElement("span");
+      meta.className = "meta";
+      const state = [];
+      if (group.id === tab.groupId) state.push("Current");
+      if (!placeAtEnd && group.collapsed) state.push("Collapsed");
+      state.push(`${group.count} ${group.count === 1 ? "tab" : "tabs"}`);
+      meta.textContent = state.join(" · ");
+      if (placeAtEnd) {
+        const hint = document.createElement("kbd");
+        hint.className = "hint";
+        hint.textContent = hints[index];
+        row.append(hint);
+      }
+      row.append(dot, name, meta);
+      if (placeAtEnd) {
+        const label = document.createElement("label");
+        label.className = "toggle";
+        const box = document.createElement("input");
+        box.type = "checkbox";
+        box.tabIndex = -1;
+        box.checked = group.collapsed;
+        box.setAttribute("aria-label", `Collapsed: ${group.title}`);
+        label.append(box, "Collapsed");
+        label.addEventListener("mousedown", (event) => event.preventDefault());
+        label.addEventListener("click", (event) => {
+          event.stopPropagation();
+          event.preventDefault();
+          if (event.isTrusted) toggleGroup(index);
+        });
+        row.append(label);
+      }
+      row.addEventListener("click", (event) => {
+        if (event.isTrusted) activate(group);
+      });
+      list.append(row);
+    }
+    results.textContent = visible.length
+      ? `${visible.length} ${visible.length === 1 ? "group" : "groups"}`
+      : query ? "No groups match your search." : "No groups in this window.";
+    select(visible.length ? 0 : -1);
+    list.scrollTop = 0;
+  };
+
+  const showPanel = (input) => {
+    createPanel.hidden = input !== titleInput;
+    colorPanel.hidden = colors.hidden = input !== colorSearch;
+    find("#search-panel").hidden = input !== search;
+    list.hidden = find("footer").hidden = input !== search;
+    notice.textContent = "";
+    api.Normal.passThrough(1);
+    input.focus();
+  };
+  let colorIndex = 0;
+  const highlightColor = (index) => {
+    colors.children[colorIndex]?.setAttribute("aria-selected", "false");
+    colorIndex = index;
+    const row = colors.children[index];
+    if (!row) {
+      colorSearch.removeAttribute("aria-activedescendant");
+      return;
+    }
+    row.setAttribute("aria-selected", "true");
+    colorSearch.setAttribute("aria-activedescendant", row.id);
+    row.scrollIntoView({ block: "nearest" });
+  };
+  const chooseColor = (row) => {
+    if (!row) return;
+    applyGroup({ title: titleInput.value.trim(), color: row.dataset.color });
+  };
+  const filterColors = () => {
+    const query = colorSearch.value.trim().toLowerCase();
+    colors.replaceChildren();
+    for (const [name, swatch] of groupColorSwatches) {
+      if (!name.includes(query)) continue;
+      const row = document.createElement("div");
+      row.id = `color-${name}`;
+      row.dataset.color = name;
+      row.setAttribute("role", "option");
+      const dot = document.createElement("span");
+      dot.className = "dot";
+      dot.style.backgroundColor = swatch;
+      row.append(dot, name);
+      onClick(row, () => chooseColor(row));
+      colors.append(row);
+    }
+    notice.textContent = colors.childElementCount ? "" : "No matching colors.";
+    highlightColor(0);
+  };
+  const newGroup = () => {
+    if (busy || create.disabled) return;
+    prefix = "";
+    showPanel(titleInput);
+  };
+  const setNavigation = (enabled, explicit = !enabled) => {
+    prefix = "";
+    explicitSearch = explicit;
+    search.readOnly = enabled;
+    search.placeholder = enabled ? "Press / to search groups" : "Search groups…";
+    navigationKeys[0].textContent = enabled ? "j" : "↑";
+    navigationKeys[1].textContent = enabled ? "k" : "↓";
+  };
+  setNavigation(placeAtEnd, false);
+  const onClick = (button, callback) => button.addEventListener("click",
+    (event) => { if (event.isTrusted) callback(); });
+  onClick(search, () => setNavigation(false));
+  onClick(find("#dismiss"), close);
+  onClick(create, newGroup);
+  onClick(colorSearch, () => { colorSearch.readOnly = false; });
+  colorSearch.addEventListener("input", filterColors);
+  onClick(find("#back"), () => showPanel(search));
+  onClick(collapse, () => {
+    const group = visible[selected];
+    if (!group || busy) return;
+    api.RUNTIME("collapseGroup", {
+      groupId: group.id, collapsed: !group.collapsed,
+    });
+    close();
+  });
+  createPanel.addEventListener("submit", (event) => {
+    event.preventDefault();
+    if (!event.isTrusted || createPanel.hidden || busy) return;
+    colorSearch.value = "";
+    colorSearch.readOnly = true;
+    showPanel(colorSearch);
+    filterColors();
+  });
+  search.addEventListener("input", () => { if (tab) render(); });
+
+  window.addEventListener("keydown", (event) => {
+    if (event.target !== host || !event.isTrusted) return;
+    event.stopImmediatePropagation();
+    const pickingColor = !colorPanel.hidden;
+    const shortcuts = !explicitSearch && !search.value;
+    const key = pickingColor
+      ? pickerKey(event, colorSearch.readOnly)
+      : pickerKey(event, search.readOnly, search.readOnly || shortcuts);
+    if (key === "Escape") {
+      event.preventDefault();
+      if (prefix) {
+        prefix = "";
+        notice.textContent = "";
+      } else if (!createPanel.hidden && !busy) {
+        showPanel(search);
+      } else if (pickingColor && !busy) {
+        if (colorSearch.readOnly) {
+          showPanel(titleInput);
+        } else {
+          colorSearch.readOnly = true;
+          showPanel(colorSearch);
+        }
+      } else if (placeAtEnd && !search.readOnly && !busy) {
+        setNavigation(true);
+        api.Normal.passThrough(1);
+        search.focus();
+      } else {
+        close();
+      }
+      return;
+    }
+    if (pickingColor && root.activeElement === colorSearch) {
+      const count = colors.childElementCount;
+      if (key === "/") {
+        event.preventDefault();
+        colorSearch.readOnly = false;
+      } else if (key === "Enter") {
+        event.preventDefault();
+        if (!event.repeat) chooseColor(colors.children[colorIndex]);
+      } else if (count && (key === "ArrowDown" || key === "ArrowUp")) {
+        event.preventDefault();
+        const step = key === "ArrowDown" ? 1 : -1;
+        highlightColor((colorIndex + step + count) % count);
+      }
+      return;
+    }
+    if (root.activeElement !== search) return;
+    if (shortcuts && key === "n") {
+      event.preventDefault();
+      if (!event.repeat) newGroup();
+      return;
+    }
+    if (search.readOnly && (key === "h" || key === "l")) {
+      event.preventDefault();
+      prefix = "";
+      notice.textContent = "";
+      const next = selected + (key === "h" ? -10 : 10);
+      if (visible.length) {
+        select(Math.max(0, Math.min(next, visible.length - 1)), true);
+      }
+      return;
+    }
+    if (search.readOnly && /^[a-z]$/.test(key ?? "")) {
+      event.preventDefault();
+      if (event.repeat) return;
+      prefix += key;
+      const index = hints.indexOf(prefix);
+      if (index >= 0) activate(visible[index]);
+      else if (hints.some((hint) => hint.startsWith(prefix))) {
+        notice.textContent = `Hint: ${prefix}…`;
+        return;
+      }
+      prefix = "";
+      if (!busy) notice.textContent = "";
+      return;
+    }
+    if (prefix) {
+      prefix = "";
+      notice.textContent = "";
+    }
+    if (search.readOnly && key === " ") {
+      event.preventDefault();
+      if (!event.repeat) toggleGroup(selected);
+      return;
+    }
+    if (key === "/") {
+      event.preventDefault();
+      setNavigation(false);
+      return;
+    }
+    if ((key === "ArrowDown" || key === "ArrowUp") && visible.length) {
+      event.preventDefault();
+      const step = key === "ArrowDown" ? 1 : -1;
+      select((selected + step + visible.length) % visible.length, true);
+    } else if (key === "Enter") {
+      event.preventDefault();
+      activate(visible[selected]);
+    }
+  }, { capture: true, signal: listeners.signal });
+  show(search);
+
+  try {
+    const [{ tabs }, response] = await Promise.all([
+      groupRequest("getTabs", {
+        queryInfo: { currentWindow: true }, includeLoading: true,
+      }),
+      groupRequest("getTabGroups", {}),
+    ]);
+    if (!dialog.open) return;
+    tab = tabs.find((item) => item.active);
+    if (!tab || !Array.isArray(response.groups)) throw new Error("No groups");
+    const positions = new Map();
+    for (const item of tabs) {
+      if (item.groupId < 0) continue;
+      const prior = positions.get(item.groupId);
+      positions.set(item.groupId, {
+        count: (prior?.count ?? 0) + 1,
+        index: Math.min(prior?.index ?? item.index, item.index),
+      });
+    }
+    groups = response.groups.filter(({ id }) => positions.has(id))
+      .map((group) => ({
+        ...group, ...positions.get(group.id),
+        title: group.title?.trim() || "Untitled group",
+      }))
+      .sort((a, b) => a.index - b.index);
+    create.disabled = tab.pinned;
+    render();
+    if (tab.pinned) notice.textContent = "Pinned tabs cannot join groups.";
+  } catch {
+    if (dialog.open) results.textContent = "Could not load tab groups.";
+  }
+};
+
+const filterEntries = (entries, query, recursive = false) => {
+  const terms = query.toLowerCase().trim().split(/\s+/);
+  if (!terms[0]) return entries;
+  const matches = ({ title, url }) => {
+    const text = `${title || ""} ${url || ""}`.toLowerCase();
+    return terms.every((term) => text.includes(term));
+  };
+  const results = [];
+  const visit = (rows) => {
+    for (const row of rows) {
+      if (matches(row) || row.members?.some(matches)) results.push(row);
+      if (recursive && row.children) visit(row.children);
+    }
+  };
+  visit(entries);
+  return results;
+};
+
+const windowEntries = (tabs) => {
+  const windows = new Map();
+  for (const tab of tabs) {
+    if (!windows.has(tab.windowId)) windows.set(tab.windowId, []);
+    windows.get(tab.windowId).push(tab);
+  }
+  const entries = [];
+  for (const [windowId, members] of windows) {
+    const active = members.find((tab) => tab.active) || members[0];
+    const preview = members.filter((tab) => tab !== active).slice(0, 3)
+      .map((tab) => tab.title || tab.url).join(" · ");
+    const count = members.length;
+    const summary = `${count} ${count === 1 ? "tab" : "tabs"}`;
+    const url = active.url || active.pendingUrl;
+    entries.push({
+      windowId, members, title: active.title || url, url,
+      detail: `${summary} · ${preview || url || "Loading…"}`,
+    });
+  }
+  entries.push({
+    windowId: -1, title: "New window", detail: "Move this tab to a new window",
+  });
+  return entries;
+};
+
+const isBookmark = (item) =>
+  Boolean(item?.id && item.url && !item.children);
+
+// The extension acknowledges completion even if a browser removal failed.
+// Check IDs against a fresh tree before pruning the displayed results.
+const deleteBookmarks = async (targets) => {
+  const ids = new Set(targets.filter(isBookmark).map((item) => item.id));
+  if (!ids.size) return ids;
+  await groupRequest("removeURL", { uid: [...ids].map((id) => `B${id}`) });
+  const { bookmarks } = await groupRequest("getBookmarks", {});
+  const check = (rows) => {
+    for (const row of rows) {
+      ids.delete(row.id);
+      if (row.children) check(row.children);
+    }
+  };
+  check(bookmarks);
+  return ids;
+};
+
+const browseList = async (title, action, field, args) => {
+  const { host, dialog, listeners, close, show } = createPicker();
+  const tabs = args.type === "Tabs";
+  const windows = args.type === "Windows";
+  const folders = args.type === "Bookmarks";
+  const remote = action === "getHistory" || action === "getAllURLs";
+  dialog.className = "browser tabs";
+  dialog.setAttribute("aria-labelledby", "heading");
+  dialog.innerHTML = `
+    <header>
+      <h2 id="heading"></h2>
+      <input type="search" placeholder="/ Search…"
+        aria-label="Search" role="combobox" aria-controls="entries"
+        aria-expanded="true" autocomplete="off">
+      ${folders ? `<span id="selected-count" role="status"></span>` : ""}
+    </header>
+    <div id="entries" role="listbox" tabindex="0" autofocus></div>
+    <footer>
+      <span id="editing"><kbd>Enter</kbd> ${windows ? "Move" : "Open"} ·
+        <kbd>Esc</kbd> Navigate</span>
+      <span id="navigation">
+        <kbd>j</kbd><kbd>k</kbd> Move · <kbd>h</kbd><kbd>l</kbd>
+        <span id="move"></span>
+        ${folders ? `· <kbd>Tab</kbd> Select · <kbd>d</kbd> Delete` : ""}
+        · <kbd>Enter</kbd> ${windows ? "Move" : "Open"} ·
+        <kbd>Esc</kbd> <span id="escape-action">Close</span></span>
+      <span id="position" role="status">Loading…</span>
+    </footer>`;
+  const heading = dialog.querySelector("h2");
+  const list = dialog.querySelector("[role=listbox]");
+  const position = dialog.querySelector("#position");
+  dialog.querySelector("#move").textContent = folders ? "Back / open" : "Page";
+  const stack = [];
+  const input = dialog.querySelector("input");
+  const hints = folders ? "asfgqwerty" : "asdfgqwert";
+  const selected = new Map();
+  let pending = null;
+  let deleting = false;
+  let entries = [];
+  let items = [];
+  let index = 0;
+  const toggle = (n, step) => {
+    const item = items[n];
+    if (!item) return;
+    if (isBookmark(item)) {
+      if (selected.has(item.id)) selected.delete(item.id);
+      else selected.set(item.id, item);
+    }
+    index = Math.max(0, Math.min(n + step, items.length - 1));
+    list.focus();
+    render();
+  };
+  const render = () => {
+    if (folders) {
+      dialog.querySelector("#selected-count").textContent =
+        selected.size ? `${selected.size} selected` : "";
+      dialog.querySelector("#escape-action").textContent =
+        selected.size ? "Clear" : "Close";
+    }
+    heading.textContent = stack.at(-1)?.title || title;
+    list.setAttribute("aria-label", heading.textContent);
+    list.replaceChildren();
+    list.removeAttribute("aria-activedescendant");
+    input.removeAttribute("aria-activedescendant");
+    position.textContent = items.length ? `${index + 1} / ${items.length}`
+      : "No entries";
+    // Only build the current page of results, even for large bookmark trees.
+    const start = Math.floor(index / 10) * 10;
+    for (const [offset, item] of items.slice(start, start + 10).entries()) {
+      const row = document.createElement("div");
+      const n = start + offset;
+      row.id = `item-${n}`;
+      row.setAttribute("role", "option");
+      row.setAttribute("aria-selected", String(n === index));
+      const label = document.createElement("span");
+      label.className = "name";
+      label.textContent = item.title || item.url || "Untitled";
+      const info = document.createElement("span");
+      info.className = "meta";
+      info.textContent = item.detail || item.url || (tabs ? "Loading…"
+        : `Folder · ${item.children?.length ?? 0}`);
+      const hint = document.createElement("kbd");
+      hint.className = "hint";
+      hint.textContent = hints[offset];
+      row.append(hint);
+      // Use Chromium's local cache, never request other sites from this page.
+      if (item.url && globalThis.chrome) {
+        const icon = document.createElement("img");
+        icon.alt = "";
+        icon.onerror = () => icon.remove();
+        const path = `_favicon/?pageUrl=${encodeURIComponent(item.url)}`;
+        // User scripts may lack getURL. Fall back to the store build.
+        const storeId = "gfbliohnnapiefjpjlpjnehglfpaknnc";
+        icon.src = chrome.runtime?.getURL?.(path) ??
+          `chrome-extension://${storeId}/${path}`;
+        label.prepend(icon);
+      }
+      if (folders && isBookmark(item)) {
+        const checked = selected.has(item.id);
+        row.setAttribute("aria-checked", String(checked));
+        const box = document.createElement("span");
+        box.className = "bookmark-check";
+        box.setAttribute("aria-hidden", "true");
+        box.title = checked ? "Deselect bookmark" : "Select bookmark";
+        box.addEventListener("click", (event) => {
+          event.stopPropagation();
+          if (event.isTrusted) toggle(n, 0);
+        });
+        label.prepend(box);
+      }
+      row.append(label, info);
+      row.addEventListener("click", (event) => {
+        if (event.isTrusted) open(n, event);
+      });
+      list.append(row);
+      if (n === index) {
+        list.setAttribute("aria-activedescendant", row.id);
+        input.setAttribute("aria-activedescendant", row.id);
+      }
+    }
+    list.children[index - start]?.scrollIntoView({ block: "nearest" });
+  };
+  const open = (n, event) => {
+    const item = items[n];
+    if (!item) return;
+    if (folders && item.children) {
+      stack.push({
+        entries, items, index: n, title: item.title, folder: item,
+        query: input.value,
+      });
+      entries = item.children;
+      input.value = "";
+      list.focus();
+      filter();
+    } else if (windows) {
+      close();
+      api.RUNTIME("moveToWindow", { windowId: item.windowId });
+    } else if (tabs) {
+      close();
+      api.RUNTIME("focusTab", { windowId: item.windowId, tabId: item.id });
+    } else if (args.type === "UserURLs") {
+      const [windowId, tabId] = item.uid.slice(1).split(":").map(Number);
+      close();
+      api.RUNTIME("focusTab", { windowId, tabId });
+    } else if (item.url) {
+      close();
+      api.RUNTIME("openLink", {
+        url: item.url,
+        tab: { tabbed: args.tabbed !== false, active: !event.ctrlKey },
+      });
+    }
+  };
+  heading.textContent = title;
+  const filter = () => {
+    items = filterEntries(entries, input.value, folders);
+    index = 0;
+    render();
+  };
+  const cancelDelete = () => {
+    pending = null;
+    dialog.querySelector("#confirmation").remove();
+    dialog.classList.remove("confirming");
+    dialog.setAttribute("aria-labelledby", "heading");
+    api.Normal.passThrough(1);
+    list.focus();
+  };
+  const confirmDelete = async () => {
+    if (deleting || !pending) return;
+    deleting = true;
+    const count = pending.length;
+    dialog.querySelector("#question").textContent = "Deleting…";
+    let message;
+    try {
+      const removed = await deleteBookmarks(pending);
+      if (!dialog.open) return;
+      for (const id of removed) selected.delete(id);
+      // Folder contents and filtered snapshots share the same objects.
+      const prune = (rows) => {
+        for (let i = rows.length - 1; i >= 0; i--) {
+          if (removed.has(rows[i].id)) rows.splice(i, 1);
+          else if (rows[i].children) prune(rows[i].children);
+        }
+      };
+      prune(stack[0]?.entries || entries);
+      for (const parent of stack) {
+        parent.items = filterEntries(parent.entries, parent.query, true);
+        parent.index = Math.max(0, parent.items.indexOf(parent.folder));
+      }
+      items = filterEntries(entries, input.value, true);
+      index = Math.max(0, Math.min(index, items.length - 1));
+      message = `Deleted ${removed.size} of ${count}`;
+    } catch {
+      message = "Could not verify deletion. Reopen bookmarks to refresh.";
+    } finally {
+      deleting = false;
+    }
+    if (!dialog.open) return;
+    cancelDelete();
+    render();
+    position.textContent = message;
+  };
+  const askDelete = () => {
+    const targets = selected.size ? [...selected.values()] : [items[index]];
+    if (!targets.every(isBookmark)) return;
+    pending = targets;
+    const panel = document.createElement("section");
+    panel.className = "section";
+    panel.id = "confirmation";
+    panel.innerHTML = `
+      <h2 id="question"></h2>
+      <ul></ul>
+      <p>This action cannot be undone here.</p>
+      <div class="actions">
+        <button id="cancel-delete"><kbd>n</kbd> Cancel</button>
+        <button id="confirm-delete"><kbd>y</kbd> Delete</button>
+      </div>`;
+    panel.querySelector("h2").textContent = targets.length === 1
+      ? "Delete this bookmark?" : `Delete ${targets.length} bookmarks?`;
+    const names = panel.querySelector("ul");
+    for (const item of targets) {
+      const row = document.createElement("li");
+      row.textContent = item.title ? `${item.title} — ${item.url}` : item.url;
+      names.append(row);
+    }
+    const cancel = panel.querySelector("#cancel-delete");
+    cancel.addEventListener("click", (event) => {
+      if (event.isTrusted && !deleting) cancelDelete();
+    });
+    const confirm = panel.querySelector("#confirm-delete");
+    confirm.addEventListener("click", (event) => {
+      if (event.isTrusted) confirmDelete();
+    });
+    dialog.append(panel);
+    dialog.classList.add("confirming");
+    dialog.setAttribute("aria-labelledby", "question");
+    cancel.focus();
+  };
+  let revision = 0;
+  let timer;
+  const loadURLs = async (run) => {
+    try {
+      const query = input.value.trim();
+      const response = await groupRequest(action, { query, maxResults: 500 });
+      if (!dialog.open || run !== revision) return;
+      entries = response[field].filter((item) => item.url);
+      filter();
+    } catch {
+      if (run === revision) position.textContent = "Could not load results";
+    }
+  };
+  input.addEventListener("input", () => {
+    if (!remote) return filter();
+    clearTimeout(timer);
+    entries = [];
+    filter();
+    position.textContent = "Searching…";
+    timer = setTimeout(loadURLs, 120, ++revision);
+  });
+  listeners.signal.addEventListener("abort", () => clearTimeout(timer));
+  // Surfingkeys can blur the host before our Escape handler runs.
+  let editing = false;
+  input.addEventListener("focus", () => { editing = true; });
+  list.addEventListener("focus", () => { editing = false; });
+  window.addEventListener("keydown", (event) => {
+    if (event.target !== host || !event.isTrusted) return;
+    event.stopImmediatePropagation();
+    if (event.isComposing || event.metaKey || event.altKey) return;
+    const key = event.key;
+    if (pending) {
+      if (!deleting && ["Tab", "Enter", " "].includes(key)) return;
+      event.preventDefault();
+      if (deleting || event.repeat || event.ctrlKey) return;
+      if (key === "Escape" || key === "n") cancelDelete();
+      else if (key === "y") confirmDelete();
+      return;
+    }
+    if (folders && !editing && key === "Tab" && !event.ctrlKey) {
+      event.preventDefault();
+      if (!event.repeat) toggle(index, event.shiftKey ? -1 : 1);
+      return;
+    }
+    if (key === "Tab") return;
+    if (remote && event.ctrlKey && key === "/") {
+      event.preventDefault();
+      close();
+      api.Front.openOmnibar({ ...args, pref: input.value });
+      return;
+    }
+    if (event.ctrlKey && key !== "Enter") return;
+    if (editing) {
+      if (key === "Escape") {
+        event.preventDefault();
+        api.Normal.passThrough(1);
+        list.focus();
+        return;
+      }
+      if (!["Enter", "ArrowDown", "ArrowUp"].includes(key)) return;
+    } else if (key === "Enter" && !list.matches(":focus")) return;
+    event.preventDefault();
+    if (key === "Escape") {
+      if (selected.size) {
+        selected.clear();
+        render();
+      } else if (!event.repeat) close();
+      return;
+    }
+    if (folders && key === "d") {
+      if (!event.repeat) askDelete();
+      return;
+    }
+    if (key === "Enter" && selected.size) {
+      if (event.repeat) return;
+      close();
+      let active = true;
+      for (const { url } of selected.values()) {
+        api.RUNTIME("openLink", { url, tab: { tabbed: true, active } });
+        active = false;
+      }
+      return;
+    }
+    if (key === "/") return input.focus();
+    if (hints.includes(key)) {
+      if (!event.repeat) open(index - index % 10 + hints.indexOf(key), event);
+      return;
+    }
+    if (key === "Enter" || (folders && key === "l")) {
+      if (!event.repeat) open(index, event);
+      return;
+    }
+    if (folders && key === "h") {
+      if (!stack.length) return;
+      const parent = stack.pop();
+      ({ entries, items, index } = parent);
+      input.value = parent.query;
+    } else {
+      const step = { j: 1, k: -1, ArrowDown: 1, ArrowUp: -1, h: -10, l: 10 };
+      if (!step[key] || !items.length) return;
+      index = Math.max(0, Math.min(items.length - 1, index + step[key]));
+    }
+    render();
+  }, { capture: true, signal: listeners.signal });
+  show(list);
+  if (remote) return loadURLs(++revision);
+  try {
+    const request = windows
+      ? { queryInfo: { currentWindow: false }, includeLoading: true }
+      : tabs ? { includeLoading: true }
+      : field === "marks" ? { key: "marks" } : { maxResults: 500 };
+    const response = action ? await groupRequest(action, request) : null;
+    if (!dialog.open) return;
+    if (windows) {
+      entries = windowEntries(response.tabs);
+    } else if (tabs) {
+      entries = response.tabs;
+    } else if (field === "marks") {
+      entries = Object.entries(response.settings.marks || {}).map(
+        ([title, mark]) => ({
+          title, url: typeof mark === "string" ? mark : mark.url,
+        }),
+      );
+    } else {
+      entries = args.extra || response[field].filter((item) =>
+        item.url || item.children);
+    }
+    filter();
+  } catch {
+    position.textContent = `Could not load ${title}`;
+  }
+};
+
 const renderTheme = (mochaPalette) => {
-  const fontStack = [
-    '"JetBrains Mono NL"', '"Maple Mono"', '"Cascadia Code"', '"Iosevka"',
-    "Consolas", "Menlo", "monospace",
-  ].join(", ");
-  const heavyShadow = "0px 30px 50px rgba(17, 17, 27, 0.8)";
-  const cardShadow = "1px 3px 5px rgba(17, 17, 27, 0.6)";
+  const fontStack = monoFont;
+  const heavyShadow = "var(--sk-shadow-strong)";
+  const cardShadow = "var(--sk-shadow-soft)";
   const contrastBorderColor = mochaPalette.sapphire;
   const focusBorderColor = mochaPalette.lavender;
   const hoverBackgroundColor = mochaPalette.surface1;
-  const subtleDividerColor = "rgba(148, 226, 213, 0.35)";
-  const softBackdrop = "rgba(17, 17, 27, 0.65)";
+  const subtleDividerColor = mochaPalette.surface2;
+  const softBackdrop = "var(--sk-surface-glass)";
 
+  // Page backgrounds can be light or dark regardless of the active theme.
+  const { crust, text } = mochaPalette;
+  const [dark, light] = luminance(crust) < luminance(text)
+    ? [crust, text] : [text, crust];
+  const edge = mix(dark, "#000000", 0.25);
+  const ring = mix(light, "#ffffff", 0.25);
+  const shadows = [`0 0 0 1px ${ring}cc`, `0 2px 3px ${edge}80`];
   const baseHintStyles = [
-    "font-size: 8pt",
+    "font-size: 11px",
     `font-family: ${fontStack}`,
-    "padding: 0.5px 2px",
-    `border: solid 0.5px ${mochaPalette.crust}`,
-    `color: ${mochaPalette.base} !important`,
-    "border-radius: 5px",
-    "box-shadow: 3px 3px 5px rgba(17, 17, 27, 0.6)",
+    `border: 1px solid ${edge}`,
+    `border-bottom-color: ${mix(edge, "#000000", 0.4)}`,
   ];
 
-  const hintStyle = (extra) => `${[...baseHintStyles, ...extra].join("; ")};`;
+  const hintStyle = (extra) =>
+    `${[...baseHintStyles, ...extra].join("; ")};${compactHintStyle(shadows)}`;
 
   // Choose readable text for both dark and light hint backgrounds.
   const hintLight = luminance(mochaPalette.yellow) + 0.05;
@@ -724,7 +2646,6 @@ const renderTheme = (mochaPalette) => {
   const clickHint = recolor(hintStyle([
     `background: ${mochaPalette.yellow} !important`,
     `color: ${hintText} !important`,
-    "border-width: 1px",
   ]), mochaPalette);
   const textHint = recolor(hintStyle([
     `background: ${mochaPalette.text} !important`,
@@ -734,26 +2655,7 @@ const renderTheme = (mochaPalette) => {
 
   const themeCSS = `
   :root {
-    --sk-bg-base: ${mochaPalette.base};
-    --sk-bg-elevated: ${mochaPalette.mantle};
-    --sk-bg-popover: ${mochaPalette.surface0};
-    --sk-border-strong: ${contrastBorderColor};
-    --sk-border-focus: ${focusBorderColor};
-    --sk-text-primary: ${mochaPalette.text};
-    --sk-text-muted: ${mochaPalette.subtext0};
-    --sk-text-accent: ${mochaPalette.yellow};
-    --sk-shadow-soft: ${cardShadow};
-    --sk-shadow-strong: ${heavyShadow};
-    --sk-divider: ${subtleDividerColor};
-    --sk-radius-sm: 8px;
-    --sk-radius-md: 12px;
-    --sk-radius-lg: 14px;
-    --sk-panel-border: 2px solid ${contrastBorderColor};
-    --sk-motion-fast: 0.18s;
-    --sk-motion-ease: cubic-bezier(0.22, 1, 0.36, 1);
-    --sk-surface-glass: rgba(24, 24, 37, 0.78);
-    --sk-surface-card: rgba(49, 50, 68, 0.72);
-    --sk-focus-ring: rgba(180, 190, 254, 0.45);
+    ${panelTokens(mochaPalette)}
     --sk-status-token-bg: rgba(49, 50, 68, 0.9);
     --sk-status-token-border: rgba(249, 226, 175, 0.45);
     --sk-status-input-bg: rgba(30, 30, 46, 0.9);
@@ -761,16 +2663,33 @@ const renderTheme = (mochaPalette) => {
   }
 
   .sk_theme {
+    /* A dark root paints the full extension iframe over light pages. */
+    color-scheme: var(--sk-scheme);
     background: ${mochaPalette.base};
     color: ${mochaPalette.text};
-    font-family: ${fontStack};
-    font-size: 10pt;
+    font: 13px/1.45 var(--sk-font-mono);
+  }
+
+  #sk_omnibar, #sk_tabs, #sk_usage, #sk_popup, #sk_keystroke,
+  #sk_status, #sk_notice, #sk_prompt, #sk_clipboard, #sk_confirm,
+  #sk_bookmark, #sk_banner, #sk_bubble {
+    box-sizing: border-box;
+    backdrop-filter: var(--sk-blur);
+    font-family: var(--sk-font-mono);
+  }
+
+  @media (prefers-reduced-transparency: reduce) {
+    :root {
+      --sk-surface-glass: var(--sk-bg-elevated);
+      --sk-blur: none;
+    }
   }
 
   .sk_theme input,
   .sk_theme textarea,
   .sk_theme select,
   .sk_theme button {
+    font-family: inherit;
     color: ${mochaPalette.text};
     background: ${mochaPalette.surface0};
     border: 1px solid ${mochaPalette.surface2};
@@ -787,9 +2706,9 @@ const renderTheme = (mochaPalette) => {
   .sk_theme input:focus,
   .sk_theme textarea:focus,
   .sk_theme select:focus,
-  .sk_theme button:focus {
+  .sk_theme button:focus-visible {
     border-color: ${focusBorderColor};
-    box-shadow: 0 0 0 2px rgba(196, 167, 231, 0.35);
+    box-shadow: 0 0 0 2px var(--sk-focus-ring);
   }
 
   .sk_theme .url { color: ${mochaPalette.blue}; }
@@ -825,14 +2744,7 @@ const renderTheme = (mochaPalette) => {
   .sk_theme .info,
   .sk_theme .notification-info { color: ${mochaPalette.sky}; }
 
-  .sk_theme kbd {
-    background: ${mochaPalette.surface1};
-    color: ${mochaPalette.text};
-    border: 1px solid ${mochaPalette.surface2};
-    border-radius: 6px;
-    box-shadow: inset 0 -1px 0 rgba(17, 17, 27, 0.45);
-    padding: 2px 5px;
-  }
+  .sk_theme kbd, #sk_usage kbd, #sk_keystroke kbd { ${keycapStyle} }
 
   .sk_theme table {
     width: 100%;
@@ -866,8 +2778,6 @@ const renderTheme = (mochaPalette) => {
 
   .sk_theme .frame { background: ${mochaPalette.surface0}; }
   .sk_theme .omnibar_highlight { color: ${mochaPalette.yellow}; }
-  .sk_theme .omnibar_visitcount,
-  .sk_theme .omnibar_timestamp { color: ${mochaPalette.teal}; }
 
   .sk_theme .omnibar_folder {
     color: ${mochaPalette.text};
@@ -878,21 +2788,21 @@ const renderTheme = (mochaPalette) => {
     padding: 2px 6px;
   }
 
-  .sk_theme .omnibar_timestamp {
-    background: ${mochaPalette.surface0};
-    border: 1px solid ${contrastBorderColor};
-    border-radius: 8px;
-    box-shadow: ${cardShadow};
-    padding: 2px 6px;
+  .sk_theme .omnibar_timestamp,
+  .sk_theme .omnibar_visitcount {
+    color: ${mochaPalette.teal};
+    font-size: 0.9em;
+    font-weight: 400;
   }
 
   /* === Omnibar layout === */
   #sk_omnibar {
     overflow: hidden;
     position: fixed;
-    width: 60%;
+    width: min(clamp(48rem, 60vw, 72rem), calc(100vw - 1.5rem));
     max-height: 80%;
-    left: 20%;
+    left: 50%;
+    transform: translateX(-50%);
     top: auto;
     text-align: left;
     box-shadow: ${heavyShadow};
@@ -900,14 +2810,14 @@ const renderTheme = (mochaPalette) => {
     border: var(--sk-panel-border, 2px solid ${contrastBorderColor});
     border-radius: var(--sk-radius-lg);
     background: var(--sk-surface-glass);
-    backdrop-filter: blur(16px) saturate(130%);
     transition: border-color var(--sk-motion-fast) var(--sk-motion-ease), box-shadow var(--sk-motion-fast) var(--sk-motion-ease);
   }
 
-  .sk_omnibar_middle { top: 15%; }
-  .sk_omnibar_middle,
-  .sk_omnibar_bottom { border-radius: 14px; }
-  .sk_omnibar_bottom { bottom: 0; border-radius: 14px 14px 0 0; }
+  #sk_omnibar.sk_omnibar_middle { top: 6%; }
+  #sk_omnibar.sk_omnibar_bottom {
+    bottom: 0;
+    border-radius: var(--sk-radius-lg) var(--sk-radius-lg) 0 0;
+  }
 
   #sk_omnibar span.omnibar_highlight { text-shadow: 0 0 0.01em; }
 
@@ -918,10 +2828,15 @@ const renderTheme = (mochaPalette) => {
     align-items: center;
     gap: 0.45rem;
     padding: 0.45rem 0.6rem;
-    border: 1px solid rgba(127, 132, 156, 0.45);
+    border: var(--sk-subtle-border);
     border-radius: var(--sk-radius-md);
-    background: rgba(49, 50, 68, 0.75);
+    background: var(--sk-surface-card);
     box-shadow: inset 0 1px 0 rgba(205, 214, 244, 0.07);
+  }
+
+  #sk_omnibar #sk_omnibarSearchArea:focus-within {
+    border-color: var(--sk-border-focus);
+    box-shadow: 0 0 0 1px var(--sk-focus-ring);
   }
 
   .sk_omnibar_middle #sk_omnibarSearchArea { margin: 0.65rem 0.85rem 0.5rem; }
@@ -1021,7 +2936,6 @@ const renderTheme = (mochaPalette) => {
     max-height: 600px;
     overflow-x: hidden;
     overflow-y: auto;
-    background: var(--sk-surface-card);
     border: 1px solid rgba(127, 132, 156, 0.25);
     border-radius: var(--sk-radius-sm);
     transition: background var(--sk-motion-fast) var(--sk-motion-ease), border-color var(--sk-motion-fast) var(--sk-motion-ease), box-shadow var(--sk-motion-fast) var(--sk-motion-ease);
@@ -1043,22 +2957,24 @@ const renderTheme = (mochaPalette) => {
     flex: 1 1 auto;
   }
 
+  /* Match the stock odd-row selector so light stripes cannot bleed through. */
+  .sk_theme #sk_omnibarSearchResult > ul > li,
   .sk_theme #sk_omnibarSearchResult > ul > li:nth-child(odd) {
-    background: rgba(49, 50, 68, 0.62);
+    background: var(--sk-surface-card);
   }
 
   .sk_theme #sk_omnibarSearchResult > ul > li:hover {
-    background: rgba(69, 71, 90, 0.72);
-    border-color: ${contrastBorderColor};
-    box-shadow: ${cardShadow};
+    background: ${hoverBackgroundColor};
+    border-color: var(--sk-border-strong);
   }
 
   .sk_theme #sk_omnibarSearchResult > ul > li.focused {
-    background: rgba(24, 24, 37, 0.95);
+    background: var(--sk-bg-selected);
+    color: var(--sk-text-primary);
     border-radius: var(--sk-radius-sm);
     position: relative;
-    box-shadow: 0 0 0 1px var(--sk-focus-ring), ${cardShadow};
     border: 1px solid ${focusBorderColor};
+    box-shadow: 0 0 0 1px var(--sk-focus-ring), ${cardShadow};
   }
 
   #sk_omnibarSearchResult > ul > li.window {
@@ -1152,7 +3068,6 @@ const renderTheme = (mochaPalette) => {
     border: var(--sk-panel-border, 2px solid ${contrastBorderColor});
     border-radius: var(--sk-radius-lg);
     box-shadow: ${heavyShadow};
-    backdrop-filter: blur(18px) saturate(130%);
     transform: translate(-50%, -50%);
     transition: border-color var(--sk-motion-fast) var(--sk-motion-ease), box-shadow var(--sk-motion-fast) var(--sk-motion-ease);
   }
@@ -1309,21 +3224,10 @@ const renderTheme = (mochaPalette) => {
 
   #sk_tabs div.sk_tab_hint,
   #sk_tabs div.sk_tab_group div.sk_tab_hint {
-    border: 0.5px solid ${mochaPalette.crust};
-    color: ${mochaPalette.base};
-    background: ${mochaPalette.yellow};
-    font-family: ${fontStack};
-    font-size: 8pt;
-    padding: 0.5px 2px;
-    border-radius: 5px;
-    box-shadow: 3px 3px 5px rgba(17, 17, 27, 0.6);
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
+    ${hintKeycapStyle}
+    align-self: center;
+    color: var(--sk-key-accent);
     flex: 0 0 auto;
-    max-width: max-content;
-    min-width: 0;
-    white-space: nowrap;
   }
 
   #sk_tabs.vertical div.sk_tab_hint {
@@ -1345,57 +3249,7 @@ const renderTheme = (mochaPalette) => {
   }
 
   /* === Overlays / Popups === */
-  #sk_usage,
-  #sk_popup {
-    overflow: hidden auto;
-    position: fixed;
-    width: 80%;
-    max-height: 80%;
-    top: 10%;
-    left: 10%;
-    text-align: left;
-    padding: 1rem;
-    border: var(--sk-panel-border, 2px solid ${contrastBorderColor});
-    border-radius: var(--sk-radius-lg);
-    background: ${softBackdrop};
-    color: ${mochaPalette.text};
-    box-shadow: ${heavyShadow};
-    scrollbar-width: thin;
-    scrollbar-color: ${mochaPalette.surface2} ${mochaPalette.surface0};
-    backdrop-filter: blur(16px) saturate(120%);
-  }
-
-  #sk_usage::-webkit-scrollbar,
-  #sk_popup::-webkit-scrollbar {
-    width: 10px;
-  }
-
-  #sk_usage::-webkit-scrollbar-track,
-  #sk_popup::-webkit-scrollbar-track {
-    background: ${mochaPalette.surface0};
-    border-radius: 10px;
-  }
-
-  #sk_usage::-webkit-scrollbar-thumb,
-  #sk_popup::-webkit-scrollbar-thumb {
-    background: ${mochaPalette.surface2};
-    border-radius: 10px;
-    border: 2px solid ${mochaPalette.surface0};
-  }
-
-  #sk_usage::-webkit-scrollbar-thumb:hover,
-  #sk_popup::-webkit-scrollbar-thumb:hover {
-    background: ${mochaPalette.overlay1};
-  }
-
-  #sk_popup img { width: 100%; }
-
-  #sk_usage > div { display: inline-block; vertical-align: top; }
-  #sk_usage * { font-size: 10pt; }
-  #sk_usage .kbd-span { width: 80px; text-align: right; display: inline-block; }
-  #sk_usage .feature_name { text-align: center; padding-bottom: 4px; }
-  #sk_usage .feature_name > span { border-bottom: 2px solid ${mochaPalette.surface2}; }
-  #sk_usage span.annotation { padding-left: 32px; line-height: 22px; }
+  ${usageStyles(mochaPalette)}
 
   #sk_usage h2,
   #sk_popup h2,
@@ -1412,6 +3266,7 @@ const renderTheme = (mochaPalette) => {
   #sk_editor, #sk_nvim {
     position: fixed;
     box-sizing: border-box;
+    font-family: var(--sk-font-mono);
     background: ${mochaPalette.base} !important;
     color: ${mochaPalette.text} !important;
     border: var(--sk-panel-border, 2px solid ${contrastBorderColor});
@@ -1680,16 +3535,46 @@ const renderTheme = (mochaPalette) => {
     border: var(--sk-panel-border, 2px solid ${contrastBorderColor});
     border-radius: var(--sk-radius-md);
     box-shadow: ${heavyShadow};
-    backdrop-filter: blur(12px);
     transition: border-color var(--sk-motion-fast) var(--sk-motion-ease), box-shadow var(--sk-motion-fast) var(--sk-motion-ease);
   }
 
+  #sk_keystroke:not(.expandRichHints) {
+    ${keycapStyle}
+    padding: 1px 5px;
+    line-height: 14px;
+    color: var(--sk-key-accent);
+    border-color: var(--sk-border-strong);
+  }
+
+  #sk_keystroke.expandRichHints {
+    box-sizing: border-box;
+    max-width: min(34em, 100vw - 2rem);
+    max-height: calc(100vh - 2rem);
+    overflow: auto;
+    font-size: 12px;
+  }
+  #sk_keystroke.expandRichHints > div {
+    break-inside: avoid;
+    grid-template-columns: minmax(30px, max-content) minmax(0, 1fr);
+    font-size: inherit;
+    padding-inline: 0;
+  }
+  /* Surfingkeys ignores pointer events here, so avoid scrolling. */
+  @media (min-width: 480px) {
+    #sk_keystroke.expandRichHints:has(> div:nth-child(25)) {
+      max-width: min(60em, 100vw - 2rem);
+      column-count: 2;
+      column-gap: 10px;
+    }
+  }
   #sk_keystroke.expandRichHints .kbd-span kbd {
-    color: ${mochaPalette.red};
+    color: var(--sk-text-muted);
   }
 
   #sk_keystroke.expandRichHints .kbd-span kbd > .candidates {
-    color: ${mochaPalette.text};
+    color: ${mochaPalette.red};
+    margin-left: 3px;
+    font-weight: 700;
   }
 
   /* === Status === */
@@ -1714,8 +3599,7 @@ const renderTheme = (mochaPalette) => {
     color: ${mochaPalette.text};
     border: var(--sk-panel-border, 2px solid ${contrastBorderColor});
     border-radius: var(--sk-radius-md);
-    box-shadow: 0 16px 34px rgba(17, 17, 27, 0.82);
-    backdrop-filter: blur(12px);
+    box-shadow: ${cardShadow};
     transition: border-color var(--sk-motion-fast) var(--sk-motion-ease), box-shadow var(--sk-motion-fast) var(--sk-motion-ease);
   }
 
@@ -1732,7 +3616,7 @@ const renderTheme = (mochaPalette) => {
     width: min(34rem, calc(100vw - 1.5rem));
     padding: 0.45rem 0.5rem;
     gap: 0.4rem;
-    border-color: ${mochaPalette.blue};
+    border-color: var(--sk-border-focus);
   }
 
   #sk_status.catppuccin-finder-open > span:nth-child(1) {
@@ -1799,7 +3683,7 @@ const renderTheme = (mochaPalette) => {
     line-height: 1.35;
     text-align: center;
     white-space: normal;
-    box-shadow: 0 14px 28px rgba(17, 17, 27, 0.78);
+    box-shadow: ${heavyShadow};
     z-index: 1;
   }
 
@@ -1867,7 +3751,6 @@ const renderTheme = (mochaPalette) => {
     border: var(--sk-panel-border, 2px solid ${contrastBorderColor});
     border-radius: var(--sk-radius-md);
     box-shadow: ${heavyShadow};
-    backdrop-filter: blur(14px);
   }
 
   #sk_notice .sk_notice_action,
@@ -1917,12 +3800,11 @@ const renderTheme = (mochaPalette) => {
     border: var(--sk-panel-border, 2px solid ${contrastBorderColor});
     color: ${mochaPalette.yellow};
     text-align: center;
-    background: ${mochaPalette.base};
+    background: ${softBackdrop};
     white-space: nowrap;
     text-overflow: ellipsis;
     overflow: hidden;
     box-shadow: ${cardShadow};
-    backdrop-filter: blur(12px);
   }
 
   /* === Bubble / Tooltip === */
@@ -1931,12 +3813,11 @@ const renderTheme = (mochaPalette) => {
     padding: 9px;
     border: var(--sk-panel-border, 2px solid ${contrastBorderColor});
     border-radius: var(--sk-radius-sm);
-    box-shadow: 0 0 20px rgba(17, 17, 27, 0.45);
+    box-shadow: ${cardShadow};
     color: ${mochaPalette.text};
     background-color: ${softBackdrop};
     z-index: 2147483000;
     font-size: 14px;
-    backdrop-filter: blur(10px);
   }
 
   #sk_bubble .sk_bubble_content {
@@ -1993,6 +3874,7 @@ const renderTheme = (mochaPalette) => {
     #sk_omnibar {
       width: 100%;
       left: 0;
+      transform: none;
       border-radius: 0;
     }
     #sk_omnibarSearchArea,
@@ -2166,6 +4048,8 @@ applyHintTheme(initialTheme);
           detail: ["applySettingsFromSnippets", { theme: theme.css }],
         }));
         applyHintTheme(theme);
+        pickerPalette = palette;
+        pickerSheet?.replaceSync(groupPickerStyles(palette));
         previous = signature;
       }
       previousText = response.text;
@@ -2312,56 +4196,114 @@ applyHintTheme(initialTheme);
   }
 })();
 
-/**
- * Track finder/status states so CSS can present dedicated UI treatments.
- */
-(function enableCatppuccinStatusStateClasses() {
-  if (typeof document === "undefined") {
-    return;
-  }
-
-  const statusContainerId = "sk_status";
-  const finderOpenClass = "catppuccin-finder-open";
-  const findNotFoundClass = "catppuccin-find-not-found";
-  const notFoundPattern = /^Pattern not found:/i;
-
-  const syncStatusClasses = (statusBar) => {
-    const statusSpans = statusBar.querySelectorAll("span");
-    const finderInput = statusBar.querySelector("#sk_find");
-    const tertiaryStatus = statusSpans[2]
-      ? statusSpans[2].textContent.trim()
-      : "";
-
-    statusBar.classList.toggle(finderOpenClass, Boolean(finderInput));
-    statusBar.classList.toggle(
-      findNotFoundClass,
-      notFoundPattern.test(tertiaryStatus),
-    );
+// The extension UI lives in a separate document. Only the iframe itself
+// can blur the page behind it. Passive hints and banners use pointer:none.
+(function enableOverlayEffects() {
+  const state = "__surfingkeysOverlayEffects";
+  window[state]?.();
+  const controller = new AbortController();
+  const options = { capture: true, signal: controller.signal };
+  let timer;
+  let toast;
+  let finder = false;
+  let frame;
+  const dismiss = () => {
+    window.clearTimeout(timer);
+    toast?.remove();
+    toast = undefined;
   };
-
-  const waitForStatusContainer = () => {
-    const statusBar = document.getElementById(statusContainerId);
-    if (!statusBar) {
-      window.setTimeout(waitForStatusContainer, 250);
-      return;
-    }
-
-    const observer = new MutationObserver(() => {
-      syncStatusClasses(statusBar);
-    });
-    observer.observe(statusBar, {
-      childList: true,
-      subtree: true,
-      characterData: true,
-    });
-    syncStatusClasses(statusBar);
+  const show = (message, missed) => {
+    dismiss();
+    toast = document.createElement("div");
+    const root = toast.attachShadow({ mode: "closed" });
+    const sheet = new CSSStyleSheet();
+    const palette = pickerPalette;
+    const accent = missed ? palette.red : palette.sapphire;
+    sheet.replaceSync(`
+      :host {
+        all: initial !important;
+        position: fixed !important;
+        ${missed ? "bottom" : "top"}: 16px !important;
+        left: 50% !important;
+        transform: translateX(-50%) !important;
+        z-index: 2147483647 !important;
+        pointer-events: none !important;
+      }
+      output {
+        ${panelTokens(palette)}
+        display: block;
+        max-width: min(72vw, 850px);
+        overflow: hidden;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+        padding: 9px 16px;
+        font: 13px/1.5 var(--sk-font-mono);
+        color: var(--sk-text-primary);
+        background: var(--sk-bg-elevated);
+        border: 1px solid ${accent};
+        border-radius: var(--sk-radius-md);
+        box-shadow: var(--sk-shadow-strong);
+      }
+    `);
+    root.adoptedStyleSheets = [sheet];
+    const output = document.createElement("output");
+    output.textContent = message;
+    root.append(output);
+    document.documentElement.append(toast);
+    timer = window.setTimeout(dismiss, notificationDuration);
   };
-
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", waitForStatusContainer, {
-      once: true,
-    });
-  } else {
-    waitForStatusContainer();
-  }
+  const syncBlur = () => {
+    const active = frame.style.pointerEvents === "all";
+    if (!active) finder = false;
+    const reduce = matchMedia("(prefers-reduced-transparency: reduce)").matches;
+    const filter = active && !finder && !reduce ? "blur(4px)" : "";
+    if (frame.style.backdropFilter !== filter) frame.style.backdropFilter = filter;
+  };
+  const observer = new MutationObserver(syncBlur);
+  const attach = (node) => {
+    const ui = node.shadowRoot?.querySelector('iframe.sk_ui[title="Surfingkeys"]');
+    if (!ui || ui === frame) return;
+    observer.disconnect();
+    frame = ui;
+    observer.observe(frame, { attributes: true, attributeFilter: ["style"] });
+    syncBlur();
+  };
+  const hosts = new MutationObserver((changes) => {
+    for (const change of changes) change.addedNodes.forEach(attach);
+  });
+  hosts.observe(document.documentElement, { childList: true });
+  Array.from(document.documentElement.children).forEach(attach);
+  window[state] = () => {
+    controller.abort();
+    hosts.disconnect();
+    observer.disconnect();
+    if (frame) frame.style.backdropFilter = "";
+    dismiss();
+  };
+  window.addEventListener("pagehide", dismiss, options);
+  window.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") dismiss();
+  }, options);
+  api.RUNTIME("getChannelScope", {}, (response) => {
+    if (typeof response?.scope !== "string") return;
+    const scope = response.scope;
+    const channel = scope ? `surfingkeys:${scope}:front` : "surfingkeys:front";
+    // Capture before Surfingkeys consumes the event. Its independent banner
+    // timeouts can otherwise hide a subsequent message too early.
+    window.addEventListener(channel, (event) => {
+      if (!Array.isArray(event.detail)) return;
+      const [action, value] = event.detail;
+      if (action === "openFinder") {
+        finder = true;
+        dismiss();
+      } else if (action === "showBanner" && typeof value === "string") {
+        show(value, false);
+        event.stopImmediatePropagation();
+      } else if (action === "showStatus" && Array.isArray(value) &&
+          /^Pattern not found:/i.test(value[2])) {
+        show(value[2], true);
+        event.stopImmediatePropagation();
+      }
+    }, options);
+  });
 })();
