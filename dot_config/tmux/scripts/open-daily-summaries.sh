@@ -3,7 +3,7 @@ set -euo pipefail
 
 source_pane="${1:?Expected the originating tmux pane ID}"
 session_id="$(tmux display-message -p -t "$source_pane" '#{session_id}')"
-directory="$HOME/Documents/grymms_grimoires/10000_work/14000_daily_summaries/2026"
+directory="$HOME/Documents/grymms_grimoires/10000_work/14000_daily_summaries/2027"
 
 # Serialize lookup and creation, including rapid repeated keypresses.
 lock_directory="${XDG_RUNTIME_DIR:-/tmp}"
