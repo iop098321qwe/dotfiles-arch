@@ -3,7 +3,6 @@ set -euo pipefail
 
 source_pane="${1:?Expected the originating tmux pane ID}"
 script_directory="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-session_id="$(tmux display-message -p -t "$source_pane" '#{session_id}')"
 
 # Keep the two launchers and the final focus change together on repeated presses.
 lock_directory="${XDG_RUNTIME_DIR:-/tmp}"
@@ -15,16 +14,7 @@ source_command="$(
     tmux display-message -p -t "$source_pane" '#{pane_current_command}'
 )"
 
-# The plugin reads the active pane to preserve its origin/editor integration.
-tmux select-window -t "$source_pane"
-tmux select-pane -t "$source_pane"
-bash "$script_directory/../plugins/tmux-neolazygit/scripts/open-lazygit.sh"
-lazygit_window="$(
-    tmux show-options -t "$session_id" -qv '@neolazygit-window-id'
-)"
-lazygit_pane="$(
-    tmux display-message -p -t "$lazygit_window" '#{pane_id}'
-)"
+lazygit_pane="$(bash "$script_directory/open-lazygit.sh" "$source_pane")"
 
 # Pass the original pane so Tuxedo uses the directory where Y was pressed.
 bash "$script_directory/open-tuxedo.sh" "$source_pane"

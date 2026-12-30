@@ -14,6 +14,7 @@ Item {
   property bool opened: false
   property string filterText: ""
   property bool searchMode: false
+  property bool suppressSlashRepeat: false
   property int selectedIndex: 0
   property bool cursorActive: false
   property bool clearConfirmOpen: false
@@ -549,11 +550,14 @@ Item {
 
     BorderSurface {
       id: card
+      shadowSection: "menu"
       width: root.cardWidth
       height: root.cardHeight
       radius: root.cornerRadius
       anchors.centerIn: parent
       color: root.background
+      fillGradient: Commons.Color.menu.backgroundGradient
+      texture: Border.texture("menu")
       borderSpec: root.borderSpec
       padding: root.contentMargin
 
@@ -573,10 +577,16 @@ Item {
           }
 
           const nav = !root.searchMode && event.modifiers === Qt.NoModifier
-          if (nav && event.key === Qt.Key_Slash) {
-            root.searchMode = true
-            event.accepted = true
-          } else if (event.key === Qt.Key_Escape) {
+          // A new slash in search is literal, including repeats of that press.
+          if (event.text === "/" && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))) {
+            if (!event.isAutoRepeat) root.suppressSlashRepeat = !root.searchMode
+            if (!root.searchMode || root.suppressSlashRepeat) {
+              if (!event.isAutoRepeat) root.searchMode = true
+              event.accepted = true
+              return
+            }
+          }
+          if (event.key === Qt.Key_Escape) {
             if (event.isAutoRepeat) { event.accepted = true; return }
             if (root.searchMode) root.searchMode = false
             else if (root.filterText) root.setFilter("")
@@ -649,7 +659,7 @@ Item {
         anchors.leftMargin: card.contentLeftInset
         spacing: root.contentSpacing
 
-        Rectangle {
+        CornerRectangle {
           width: parent.width
           height: root.headerHeight
           radius: root.cornerRadius
@@ -712,7 +722,7 @@ Item {
                   onWheel: function(event) { Util.wheelScroll(resultList, event, root.rowHeight * 3) }
                 }
 
-                delegate: Rectangle {
+                delegate: CornerRectangle {
                   id: row
                   required property int index
                   required property string entryType
@@ -726,6 +736,7 @@ Item {
                   height: root.rowHeight
                   radius: root.cornerRadius
                   color: hasCursor ? root.selectedBackground : "transparent"
+                  fillGradient: hasCursor ? Commons.Color.menu.selectedBackgroundGradient : null
 
                   HoverHandler { id: rowHover }
 

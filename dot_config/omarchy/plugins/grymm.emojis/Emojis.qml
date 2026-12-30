@@ -17,6 +17,7 @@ Item {
   property bool opened: false
   property string filterText: ""
   property bool searchMode: false
+  property bool suppressSlashRepeat: false
   property int selectedIndex: 0
   property bool cursorActive: false
   property var emojis: []
@@ -183,11 +184,14 @@ Item {
 
     BorderSurface {
       id: card
+      shadowSection: "menu"
       width: root.cardWidth
       height: root.cardHeight
       radius: root.cornerRadius
       anchors.centerIn: parent
       color: root.background
+      fillGradient: Commons.Color.menu.backgroundGradient
+      texture: Border.texture("menu")
       borderSpec: root.borderSpec
       padding: root.contentMargin
 
@@ -201,10 +205,17 @@ Item {
         Keys.priority: Keys.BeforeItem
         Keys.onPressed: function(event) {
           const nav = !root.searchMode && event.modifiers === Qt.NoModifier
-          if (nav && event.key === Qt.Key_Slash) {
-            root.searchMode = true
-            event.accepted = true
-          } else if (event.key === Qt.Key_Escape) {
+          const direction = Util.readingKey(event, nav)
+          // A new slash in search is literal, including repeats of that press.
+          if (event.text === "/" && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))) {
+            if (!event.isAutoRepeat) root.suppressSlashRepeat = !root.searchMode
+            if (!root.searchMode || root.suppressSlashRepeat) {
+              if (!event.isAutoRepeat) root.searchMode = true
+              event.accepted = true
+              return
+            }
+          }
+          if (event.key === Qt.Key_Escape) {
             if (event.isAutoRepeat) { event.accepted = true; return }
             if (root.searchMode) root.searchMode = false
             else if (root.filterText) root.setFilter("")
@@ -213,10 +224,10 @@ Item {
           } else if (root.searchMode && Util.editsFilter(event, root.filterText)) {
             root.setFilter(Util.editedFilter(event, root.filterText))
             event.accepted = true
-          } else if (Util.readingKey(event) === Qt.Key_Left || (nav && event.key === Qt.Key_H)) {
+          } else if (direction === Qt.Key_Left) {
             root.select(-1)
             event.accepted = true
-          } else if (Util.readingKey(event) === Qt.Key_Right || (nav && event.key === Qt.Key_L)) {
+          } else if (direction === Qt.Key_Right) {
             root.select(1)
             event.accepted = true
           } else if (event.key === Qt.Key_Up || (nav && event.key === Qt.Key_K)) {
@@ -250,7 +261,7 @@ Item {
         anchors.leftMargin: card.contentLeftInset
         spacing: root.contentSpacing
 
-        Rectangle {
+        CornerRectangle {
           width: parent.width
           height: root.headerHeight
           radius: root.cornerRadius
@@ -297,7 +308,7 @@ Item {
               }
             }
 
-            delegate: Rectangle {
+            delegate: CornerRectangle {
               required property int index
               required property var modelData
 
@@ -307,6 +318,7 @@ Item {
               height: root.cellHeight
               radius: root.cornerRadius
               color: hasCursor ? root.selectedBackground : "transparent"
+              fillGradient: hasCursor ? Commons.Color.menu.selectedBackgroundGradient : null
 
               Text {
                 textFormat: Text.PlainText

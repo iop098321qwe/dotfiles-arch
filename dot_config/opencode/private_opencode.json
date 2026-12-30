@@ -2,9 +2,15 @@
   "$schema": "https://opencode.ai/config.json",
   "lsp": true,
   "autoupdate": false,
-  "permission": {
-    "question": "allow"
-  },
+  "permissions": [
+    { "action": "question", "resource": "*", "effect": "allow" },
+    { "action": "paprika_*", "resource": "*", "effect": "ask" },
+    { "action": "paprika_get_*", "resource": "*", "effect": "allow" },
+    { "action": "paprika_list_*", "resource": "*", "effect": "allow" },
+    { "action": "paprika_find_*", "resource": "*", "effect": "allow" },
+    { "action": "paprika_create_recipe", "resource": "*", "effect": "allow" },
+    { "action": "paprika_add_grocery_item", "resource": "*", "effect": "allow" }
+  ],
   "plugins": [
     "opencode-snippets"
   ],
@@ -23,6 +29,13 @@
       }
     },
     "servers": {
+      "paprika": {
+        "type": "local",
+        "command": ["/home/grymm/.local/bin/paprika-connect", "--stdio"],
+        "cwd": "/home/grymm/.local/share/paprika-mcp",
+        "timeout": { "execution": 600000 },
+        "pool": true
+      },
       "notion": {
         "type": "remote",
         "url": "https://mcp.notion.com/mcp"

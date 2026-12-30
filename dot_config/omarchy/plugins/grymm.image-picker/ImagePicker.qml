@@ -35,6 +35,7 @@ Item {
   property string doneFile: ""
   property string filterText: ""
   property bool searchMode: false
+  property bool suppressSlashRepeat: false
   property var doneFilesToRelease: []
   // Themes and backgrounds open from rows the shell already holds, so the
   // picker shows without waiting on a directory scan; each open refreshes them
@@ -424,6 +425,23 @@ Item {
     }
   }
 
+  function imageCardAt(x, y) {
+    var top = null
+    for (var i = 0; i < imageCards.count; i++) {
+      var item = imageCards.itemAt(i)
+      if (!item || !item.visible || item.height <= 0) continue
+      var localY = y - item.y
+      if (localY < 0 || localY >= item.height) continue
+      var t = localY / item.height
+      var left = item.topLeft + (item.bottomLeft - item.topLeft) * t
+      var right = item.topRight + (item.bottomRight - item.topRight) * t
+      var localX = x - item.x
+      if (localX < left || localX >= right) continue
+      if (!top || item.z >= top.z) top = item
+    }
+    return top
+  }
+
   ListModel { id: visibleImages }
 
 
@@ -492,7 +510,7 @@ Item {
       if (rows) {
         openBackgroundRows()
       } else {
-        Util.notify(Commons.I18n.t("theme.noBackground"))
+        Util.notify(Commons.I18n.t("theme.noBackground"), "", "low")
       }
     } else if (changed && backgroundMode && opened) {
       if (rows) {
@@ -502,7 +520,7 @@ Item {
       } else {
         backgroundMode = false
         root.opened = false
-        Util.notify(Commons.I18n.t("theme.noBackground"))
+        Util.notify(Commons.I18n.t("theme.noBackground"), "", "low")
       }
     }
   }
@@ -889,10 +907,18 @@ Item {
               return
             }
             const nav = !root.searchMode && event.modifiers === Qt.NoModifier
-            if (root.filterable && nav && event.key === Qt.Key_Slash) {
-              root.searchMode = true
-              event.accepted = true
-            } else if (event.key === Qt.Key_Escape) {
+            const direction = Util.readingKey(event, nav)
+            // A new slash in search is literal, including repeats of that press.
+            if (root.filterable && event.text === "/"
+                && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))) {
+              if (!event.isAutoRepeat) root.suppressSlashRepeat = !root.searchMode
+              if (!root.searchMode || root.suppressSlashRepeat) {
+                if (!event.isAutoRepeat) root.searchMode = true
+                event.accepted = true
+                return
+              }
+            }
+            if (event.key === Qt.Key_Escape) {
               if (event.isAutoRepeat) { event.accepted = true; return }
               if (root.searchMode) {
                 root.searchMode = false
@@ -911,12 +937,11 @@ Item {
             } else if (root.searchMode && Util.editsFilter(event, root.filterText)) {
               root.updateFilter(Util.editedFilter(event, root.filterText))
               event.accepted = true
-            } else if (Util.readingKey(event) === Qt.Key_Left || (nav && event.key === Qt.Key_H)
+            } else if (direction === Qt.Key_Left
                 || (event.key === Qt.Key_Tab && event.modifiers & Qt.ShiftModifier) || event.key === Qt.Key_Backtab) {
               root.selectFromKeyboard(-1)
               event.accepted = true
-            } else if (Util.readingKey(event) === Qt.Key_Right || event.key === Qt.Key_Tab
-                || (nav && event.key === Qt.Key_L)) {
+            } else if (direction === Qt.Key_Right || event.key === Qt.Key_Tab) {
               root.selectFromKeyboard(1)
               event.accepted = true
             } else if (root.searchMode && event.text && event.text.length === 1 && event.text.charCodeAt(0) >= 32 && event.text.charCodeAt(0) !== 127 && (event.modifiers === Qt.NoModifier || event.modifiers === Qt.ShiftModifier)) {
@@ -1071,7 +1096,7 @@ Item {
         Text {
           textFormat: Text.PlainText
           visible: root.filterable && (root.searchMode || root.filterText.length > 0)
-          anchors.top: selectedLabel.bottom
+          anchors.top: root.showLabels ? selectedLabel.bottom : carousel.bottom
           anchors.topMargin: Style.space(8)
           anchors.horizontalCenter: carousel.horizontalCenter
           width: root.expandedWidth
@@ -1097,7 +1122,16 @@ Item {
         anchors.fill: parent
         enabled: root.scrubAnchor !== null
         cursorShape: Qt.PointingHandCursor
-        onClicked: root.applySelected()
+        onClicked: function(mouse) {
+          var point = scrubBand.mapToItem(carousel, mouse.x, mouse.y)
+          var clicked = root.imageCardAt(point.x, point.y)
+          if (clicked && !clicked.selected) {
+            root.disarmPointer()
+            root.select(clicked.imageIndex)
+          } else {
+            root.applySelected()
+          }
+        }
       }
 
       HoverHandler {
