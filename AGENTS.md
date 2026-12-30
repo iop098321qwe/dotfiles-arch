@@ -225,10 +225,11 @@ task need and user approval.
 
 - `dot_config/opencode/package-lock.json` locks OpenCode config dependencies.
 - `dot_config/opencode/plugins/notifications/focus.py` handles alert clicks
-  and Super+Comma by focusing the originating terminal and tmux pane.
+  and Super+Comma by focusing the originating terminal, tmux pane, and tab.
 - `dot_config/opencode/plugins/notifications/tui.ts` defines desktop alert
-  rules and keeps OpenCode sounds. Omarchy enforces a 16-second minimum for
-  normal alerts, so the plugin dismisses timed alerts by notification ID.
+  rules, groups pending permissions per session, and keeps OpenCode sounds.
+  Omarchy enforces a 16-second minimum for normal alerts, so the plugin
+  dismisses timed alerts by notification ID.
 - `dot_config/opencode/private_cli.json` configures the OpenCode V2 terminal
   UI, including navigation, and disables the built-in notification plugin.
 - `dot_config/opencode/private_opencode.json` configures OpenCode.
@@ -460,6 +461,8 @@ Each `executable_*.desktop` file installs a custom Omarchy web-app launcher.
 
 - OpenCode desktop alerts use `omarchy notification send` and `omarchy-shell`.
   The focus action uses Python 3, Hyprland, and tmux when running in a pane.
+  A Unix socket per TUI in `XDG_RUNTIME_DIR` receives the root session ID
+  so subagent alerts select their parent tab.
   If delivery fails, the plugin falls back to OpenCode's terminal notifications.
 - Omarchy package manager commands install Pacman and AUR packages.
 - Syncthing user service is enabled by `run_000_syncthing.sh`.
