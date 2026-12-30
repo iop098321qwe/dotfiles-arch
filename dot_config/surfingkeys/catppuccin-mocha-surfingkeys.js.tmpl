@@ -7,6 +7,10 @@ settings.modeAfterYank = "Normal";
 settings.smoothScroll = false;
 
 settings.repeatThreshold = 100;
+
+// Keep Ace Vim as the default even when the Neovim host is connected.
+settings.useNeovim = false;
+
 // Replace Surfingkeys' built-in Baidu search alias so `sb` uses Brave.
 api.removeSearchAlias("b");
 api.addSearchAlias("b", "brave", "https://search.brave.com/search?q=");
@@ -16,14 +20,41 @@ api.addSearchAlias("b", "brave", "https://search.brave.com/search?q=");
 // Map `jj` to Escape in insert mode for Surfingkeys
 api.imap("jj", "<Esc>");
 
+// Only send editable, non-password text fields to the native host.
+api.imapkey("<Ctrl-Alt-i>", "#15Open Neovim for current input", () => {
+  const notify = (message) => api.Front.showBanner(message, 4000);
+  const field = document.activeElement;
+  const editable = () => field?.isConnected && !field.readOnly &&
+    !field.disabled && (field.localName === "textarea" ||
+      (field.localName === "input" &&
+        ["text", "search", "url", "tel", "email"].includes(field.type)));
+  if (!editable()) return notify("Neovim needs an editable text field");
+
+  // The background reports host readiness independently of our preference.
+  api.RUNTIME("getSettings", {}, (reply) => {
+    if (field !== document.activeElement || !editable()) return;
+    if (!reply?.settings?.useNeovim) {
+      return notify("Neovim is unavailable. Use Ctrl+I for Ace Vim.");
+    }
+    const value = field.value;
+    field.blur();
+    api.Front.showEditor(value, (text) => {
+      if (!editable()) return notify("The original field is unavailable");
+      field.value = text;
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      field.dispatchEvent(new Event("change", { bubbles: true }));
+    }, field.localName, true);
+  });
+});
+
 // Map `jj` to Escape specifically inside the ACE Vim editor
 api.aceVimMap("jj", "<Esc>", "insert");
 
 // Map `ZZ` in Ace Vim Editor to save and quit
-api.aceVimMap("ZZ", ":wq", "normal");
+api.aceVimMap("ZZ", ":wq<CR>", "normal");
 
 // Map `ZQ` in Ace Vim Editor to quit
-api.aceVimMap("ZQ", ":q!", "normal");
+api.aceVimMap("ZQ", ":q!<CR>", "normal");
 
 // Map `fj` in Ace Vim Editor to format the first ticket on the line
 api.aceVimMap(
