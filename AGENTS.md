@@ -224,6 +224,8 @@ task need and user approval.
 ### OpenCode Config
 
 - `dot_config/opencode/package-lock.json` locks OpenCode config dependencies.
+- `dot_config/opencode/plugins/notifications/focus.py` handles alert clicks
+  and Super+Comma by focusing the originating terminal and tmux pane.
 - `dot_config/opencode/plugins/notifications/tui.ts` defines desktop alert
   rules and keeps OpenCode sounds. Omarchy enforces a 16-second minimum for
   normal alerts, so the plugin dismisses timed alerts by notification ID.
@@ -456,8 +458,9 @@ Each `executable_*.desktop` file installs a custom Omarchy web-app launcher.
 
 ## Dependencies and Services
 
-- OpenCode desktop alerts use `notify-send` and `omarchy-shell`. If delivery
-  fails, the plugin falls back to OpenCode's terminal notifications.
+- OpenCode desktop alerts use `omarchy notification send` and `omarchy-shell`.
+  The focus action uses Python 3, Hyprland, and tmux when running in a pane.
+  If delivery fails, the plugin falls back to OpenCode's terminal notifications.
 - Omarchy package manager commands install Pacman and AUR packages.
 - Syncthing user service is enabled by `run_000_syncthing.sh`.
 - Espanso user service is registered and started by `run_002_espanso.sh`.
