@@ -15,11 +15,11 @@ type Rule = {
   sound: AttentionSoundName | false
 }
 const rules: Record<"done" | "permission" | "question" | "error" | "subagent", Rule> = {
-  done: { label: "Task completed", when: "blurred", urgency: "critical", timeout: 0, sound: "done" },
+  done: { label: "Task completed", when: "always", urgency: "critical", timeout: 0, sound: "done" },
   permission: { label: "Permission requested", when: "always", urgency: "critical", timeout: 0, sound: "permission" },
   question: { label: "Question asked", when: "always", urgency: "critical", timeout: 0, sound: "question" },
   error: { label: "Task failed", when: "always", urgency: "critical", timeout: 0, sound: "error" },
-  subagent: { label: "Subagent completed", when: "blurred", urgency: "normal", timeout: 5000, sound: "subagent_done" },
+  subagent: { label: "Subagent completed", when: "always", urgency: "normal", timeout: 5000, sound: "subagent_done" },
 }
 
 export default Plugin.define({
