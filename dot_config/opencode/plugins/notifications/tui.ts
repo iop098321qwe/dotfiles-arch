@@ -2,6 +2,7 @@ import { Plugin } from "@opencode/plugin/tui"
 import type { AttentionSoundName } from "@opencode/plugin/tui/context"
 import { execFile } from "node:child_process"
 import { readFileSync } from "node:fs"
+import { createServer } from "node:net"
 import { homedir } from "node:os"
 import { basename, join } from "node:path"
 
@@ -32,6 +33,28 @@ export default Plugin.define({
     const started = stat.slice(stat.lastIndexOf(")") + 2).split(" ")[19]
     const action = ["/usr/bin/python3", "-I", helper, String(process.pid), started]
     if (process.env.TMUX && process.env.TMUX_PANE) action.push(process.env.TMUX, process.env.TMUX_PANE)
+
+    // Each TUI owns one socket in the user's private runtime directory. The
+    // helper sends one session ID per connection, then closes it.
+    const runtime = process.env.XDG_RUNTIME_DIR || `/run/user/${process.getuid!()}`
+    const path = join(runtime, `opencode-tabs-${process.pid}-${started}.sock`)
+    const tabs = createServer((socket) => {
+      let id = ""
+      socket.setTimeout(1500, () => socket.destroy())
+      socket.on("error", () => socket.destroy())
+      socket.on("data", (chunk) => {
+        id += chunk.toString()
+        if (id.length > 256) socket.destroy()
+      })
+      socket.on("end", () => {
+        if (!/^ses_[\w-]+$/.test(id) || !data.session.get(id)) return
+        if (!ui.tabs.focus(id)) ui.router.navigate({ type: "session", sessionID: id })
+      })
+    })
+    tabs.on("error", () => {
+      ui.toast.show({ message: "Could not enable notification tab switching", variant: "error" })
+    })
+    tabs.listen(path)
 
     let blurred = false
     const focus = () => { blurred = false }
@@ -65,7 +88,8 @@ export default Plugin.define({
 
       const args = [
         "notification", "send", "--app-name", "OpenCode", "-p", "-u", rule.urgency,
-        "-t", String(rule.timeout), `--body-text=${message}`, title, "--exec", ...action,
+        "-t", String(rule.timeout), `--body-text=${message}`, title,
+        "--exec", ...action, "--session", data.session.root(sessionID),
       ]
       execFile("omarchy", args, { timeout: 3000 }, (error, stdout) => {
         const id = stdout?.trim()
@@ -169,6 +193,7 @@ export default Plugin.define({
       }),
     ]
     return () => {
+      tabs.close()
       renderer.off("focus", focus)
       renderer.off("blur", blur)
       stop.forEach((unsubscribe) => unsubscribe())

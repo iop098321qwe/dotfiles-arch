@@ -1,7 +1,9 @@
-"""Focus the terminal behind an OpenCode notification on Omarchy."""
+"""Focus the terminal and session tab behind an OpenCode notification."""
 
 import json
+import os
 import re
+import socket
 import subprocess
 import sys
 from pathlib import Path
@@ -28,8 +30,8 @@ def terminal(pid, windows):
 
 def tmux_terminal(windows, tmux, pane):
     # A pane descends from the tmux server. Its attached client owns the terminal.
-    socket, server, _ = tmux.rsplit(",", 2)
-    cmd = ["tmux", "-S", socket]
+    socket_path, server, _ = tmux.rsplit(",", 2)
+    cmd = ["tmux", "-S", socket_path]
     if not re.fullmatch(r"%\d+", pane):
         return None
     info = run(*cmd, "display-message", "-p", "-t", pane, "#{pid} #{pane_id} #{session_id}")
@@ -52,12 +54,29 @@ def tmux_terminal(windows, tmux, pane):
     return None
 
 
-def focus(pid, started, *tmux):
+def focus_tab(pid, started, session):
+    runtime = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
+    path = Path(runtime) / f"opencode-tabs-{pid}-{started}.sock"
+    try:
+        with socket.socket(socket.AF_UNIX) as client:
+            client.settimeout(1)
+            client.connect(str(path))
+            client.sendall(session.encode())
+    except OSError:
+        # Still raise the terminal if the plugin is reloading.
+        pass
+
+
+def focus(pid, started, *args):
     # Ignore stale notifications, including after PID reuse.
     if process(pid)[1] != started:
         return
+    # Older notifications only carry the terminal and optional tmux arguments.
+    if len(args) >= 2 and args[-2] == "--session":
+        focus_tab(pid, started, args[-1])
+        args = args[:-2]
     windows = json.loads(run("hyprctl", "-j", "clients"))
-    window = tmux_terminal(windows, *tmux) if tmux else terminal(pid, windows)
+    window = tmux_terminal(windows, *args) if args else terminal(pid, windows)
     if not window or not re.fullmatch(r"0x[0-9a-fA-F]+", window["address"]):
         return
     workspace = window["workspace"]["name"]
